@@ -42,4 +42,6 @@ Handle immediate errors at the call site. After admission, use the session callb
 
 ## Close
 
-Use `Session.GoAway(uri, ms)` to ask the peer to drain. Only the server can supply a URI. `Session.Close()` starts shutdown. Keep the owner running until outstanding sends settle and `OnClose` runs.
+Use `Session.GoAway(uri, ms)` to ask the peer to drain. Only the server can supply a URI. Once `Session.Close()` starts shutdown, subgroup and FETCH resets return `zmoq.ErrClosed`.
+
+Keep the owner running until outstanding sends settle and `OnClose` runs. A send that failed before shutdown keeps its error. If you close first, the result reports `zmoq.ErrClosed` and includes any payload bytes the transport accepts while the write is pending.

@@ -117,10 +117,13 @@ func (fin RelayFIN) Open(p Publication, g Group) (Subgroup, error) {
 	return Subgroup{free, free.gen}, nil
 }
 
-func (g Subgroup) valid() bool {
+// A pending FIN closes admission but still allows a reset.
+func (g Subgroup) live() bool {
 	a := g.s
-	return a != nil && a.used && a.gen == g.gen && !a.e.closing && a.cause == nil && !a.finishing && a.req.cause == nil
+	return a != nil && a.used && a.gen == g.gen && !a.e.closing && a.cause == nil && a.req.cause == nil
 }
+
+func (g Subgroup) valid() bool { return g.live() && !g.s.finishing }
 
 // Send borrows data only on success. Keep it immutable until done.
 // Object IDs must increase strictly within the subgroup.
@@ -378,7 +381,7 @@ func (a *sender) reschedule() {
 
 // Reset interrupts this direction. An admitted send still has one result.
 func (g Subgroup) Reset() error {
-	if g.s == nil || g.gen != g.s.gen || !g.s.used || g.s.cause != nil {
+	if !g.live() {
 		return ErrClosed
 	}
 	g.s.abort(ErrCanceled)
@@ -442,6 +445,10 @@ func (a *sender) trimFill() {
 		t.head = t.head[:t.cursor.Offset+a.prefix]
 		t.cursor.Header = len(t.head)
 		a.settle(0, data, a.resetAfterHeader)
+		// The result can close the session before the header is handed off.
+		if a.e.closing {
+			a.abort(a.e.err())
+		}
 	}
 }
 
@@ -472,8 +479,18 @@ func (a *sender) step(now time.Time) {
 	if a.timed() && !now.Before(a.deadline()) {
 		a.expire()
 	}
-	if a.cause == nil && a.tx.active && !a.allowed() {
-		a.abort(ErrDenied)
+	if a.cause == nil && a.tx.active && e.h.Allow != nil {
+		resetting := a.resetAfterHeader != nil
+		allowed := a.allowed()
+		switch {
+		case e.closing:
+			a.abort(e.err())
+		case !allowed:
+			a.abort(ErrDenied)
+		case !resetting && a.resetAfterHeader != nil:
+			// Reset scheduled a turn to trim the fill before the next write.
+			return
+		}
 	}
 	if a.cause == nil && a.timed() && !time.Now().Before(a.deadline()) {
 		a.expire()
@@ -603,8 +620,14 @@ func (p Publication) datagram(g Group, id, status uint64, props, data []byte, re
 		}
 		due = earlier(due, earlier(after(received, object), after(received, subgroup)))
 	}
-	if !cove.Need(Attempt{Publication: p, Group: g, ID: id}, e.h.Allow) {
-		return ErrDenied
+	if e.h.Allow != nil {
+		allowed := cove.Need(Attempt{Publication: p, Group: g, ID: id}, e.h.Allow)
+		if !p.valid() || r.ending {
+			return ErrClosed
+		}
+		if !allowed {
+			return ErrDenied
+		}
 	}
 	if len(props) > e.l.DatagramBytes {
 		return ErrLimit

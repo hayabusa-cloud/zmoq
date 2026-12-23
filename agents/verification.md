@@ -63,7 +63,8 @@ GOWORK=off go test -count=1 -run '^TestPoolAfterFlaggedReset$' ./relay
 | --- | --- |
 | [ID reservation on cancellation, reordering and reuse with one slot](README.md#choose-a-request) | `TestCanceledRequestID`, `TestSparseRequestIDs` |
 | [Session closure during authorization or a fill update](session.md#open-a-session) | `TestCloseDuringOfferAuthorization`, `TestCloseDuringFillUpdate` |
-| [Offer expiry, rejection and late streams](README.md#choose-a-request) | `TestDeclinedPublication`, `TestEarlyPublicationCompletion` |
+| [Shutdown with a pending write or reset](session.md#close) | `TestShutdownDuringSend`, `TestShutdownDuringUpdate`, `TestFillResetAfterClose` |
+| [Offer expiry, rejection and late streams](README.md#choose-a-request) | `TestCloseDuringWithdrawal`, `TestDeclinedPublication`, `TestEarlyPublicationCompletion` |
 | [Watch filters for live delivery and fills](README.md#follow-a-prefix) | `TestWatchFilterSets` |
 | [Prefix changes, stale removals and cancellation](README.md#follow-a-prefix) | `TestPrefixUpdateAndStaleWithdrawal`, `TestCancelDuringPrefixUpdate` |
 | [Partial writes, error ordering, deadlines and slot reuse](delivery.md#who-retries) | `TestRequestWait`, `TestUpdateFailureOrder`, `TestRequestDeadlineDuringLoan`, `TestCancelDuringRequestLoan` |
@@ -79,6 +80,7 @@ GOWORK=off go test -count=1 -run '^TestPoolAfterFlaggedReset$' ./relay
 | Behavior | Tests in `./internal/core` |
 | --- | --- |
 | [Object order and paused delivery on a shared alias](README.md#start-live-delivery) | `TestSharedTrackAlias`, `TestReceiveBeforeAliasAndPause` |
+| [Cancellation on an empty object, the final span or a queued resume](delivery.md#receive-one-object) | `TestCancelBeforeDeliveryEnd`, `TestCancelBeforeResume` |
 | [Late acceptance, cancellation, datagrams and stream counts on shared aliases](delivery.md#receive-one-object) | `TestSharedAliasOwnership`, `TestPublishSharedAlias`, `TestSharedAliasWake`, `TestSharedAliasDrain` |
 | [Location bounds, group order and notification retries](delivery.md#apply-the-change) | `TestNotifyLocationFilter`, `TestNotifyCapacity` |
 | [Resumption at each accepted prefix](delivery.md#send-one-object) | `TestResumeEveryCut` |
@@ -86,6 +88,7 @@ GOWORK=off go test -count=1 -run '^TestPoolAfterFlaggedReset$' ./relay
 | [Progress on other streams and expiry after slot reuse](delivery.md#who-retries) | `TestSendWait`, `TestSendTimerReuse` |
 | [Property encoding at the first admission](relay.md#recognize-a-complete-replay) | `TestRelayPropertyReservation` |
 | [Accepted bytes when permission changes during a write](status.md#check-the-result) | `TestRevoke`, `TestWrittenBeforeRecheck`, `TestRecheckBeforeWritten` |
+| [Session or publication closure during a permission check](status.md#check-the-result) | `TestCloseDuringSendCheck`, `TestEndDuringDatagramCheck` |
 | [Reset codes and payload results when a publication aborts](delivery.md#finish-or-reset) | `TestPublicationAbort` |
 | [Deadlines on open subgroups and partially sent objects](delivery.md#apply-the-change) | `TestActiveTimeoutUpdate`, `TestUpdateDuringPartialObject` |
 | [Timer capacity and retry](delivery.md#who-retries) | `TestSubgroupTimerCapacity`, `TestSubgroupTimerWake` |
@@ -100,7 +103,7 @@ GOWORK=off go test -count=1 -run '^TestPoolAfterFlaggedReset$' ./relay
 | [Live status, omitted largest location and writer bounds](history.md#fetch-a-range) | `TestLiveStatusPosition`, `TestFetchLargest`, `TestFetchWriterLargest` |
 | [Fill snapshot during live sends, finish, abort and empty updates](history.md#fill-a-live-subscription) | `TestPublishFillSnapshot`, `TestUpdateFillSnapshot` |
 | [Reserving and reusing the last sender](history.md#reserve-a-sender) | `TestPublishFillReservation`, `TestAcceptFillWait` |
-| [Partial headers during reset, abort, cancellation and disconnect](history.md#complete-or-reset-the-writer) | `TestFillResetPrefix`, `TestFillResetOnAbort` |
+| [Partial headers during reset, abort, cancellation and disconnect](history.md#complete-or-reset-the-writer) | `TestFillResetPrefix`, `TestFillResetOnAbort`, `TestFillResetDuringSend` |
 | [Rejection before closure, paused fills and deferred updates](history.md#fill-a-live-subscription) | `TestFillUpdateCapacity`, `TestPausedFillUpdate`, `TestFinishWithDeferredUpdate` |
 | [Inherited filters, explicit defaults, group order and combined limits](history.md#serve-the-range) | `TestUpdateFillInheritance`, `TestFillTrackOrder`, `TestFillFilterOverrides`, `TestFillRangeLimit` |
 | [Split header deadlines and prefix release before fill reset](relay.md#forward-objects-yourself) | `TestSplitHeaderDeadlines`, `TestExpiredFillPrefix` |

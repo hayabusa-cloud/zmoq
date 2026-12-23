@@ -440,6 +440,69 @@ func TestSharedAliasWithdrawal(t *testing.T) {
 	}
 }
 
+func TestCancelBeforeDeliveryEnd(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want error
+	}{
+		{"empty", nil, zmoq.ErrCanceled},
+		{"last span", payload, zmoq.ErrCanceled},
+		{"session close", payload, zmoq.ErrClosed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var ends, done int
+			e, _, s := engine(t, false, zmoq.Handler{
+				OnObject: func(d zmoq.Delivery, o zmoq.Object) {
+					if o.Size == 0 {
+						if err := d.Subscription().Cancel(); err != nil {
+							t.Fatal(err)
+						}
+					}
+				},
+				OnData: func(d zmoq.Delivery, b []byte) int {
+					sub := d.Subscription()
+					if tc.want == zmoq.ErrClosed {
+						if err := sub.Session().Close(); err != nil {
+							t.Fatal(err)
+						}
+					} else if err := sub.Cancel(); err != nil {
+						t.Fatal(err)
+					}
+					return len(b)
+				},
+				OnEnd: func(_ zmoq.Delivery, err error) {
+					ends++
+					if err != tc.want {
+						t.Errorf("OnEnd returned %v, want %v", err, tc.want)
+					}
+				},
+				OnDone: func(_ zmoq.Subscription, err error) {
+					done++
+					if ends != 1 || err != tc.want {
+						t.Error(ends, err)
+					}
+				},
+			})
+			if _, err := s.Subscribe(track); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			e.Step(now)
+			e.Input(0, []byte{4, 2, 7, 0})
+			e.Remote(7, true)
+			b := wire.AppendGroup(nil, wire.Subgroup{Alias: 7, Group: 1, Priority: 128})
+			b = wire.AppendObject(b, wire.Header{Size: uint64(len(tc.data))}, false)
+			e.Input(7, append(b, tc.data...))
+			e.End(7, nil)
+			e.Step(now)
+			if ends != 1 || done != 1 {
+				t.Fatal(ends, done)
+			}
+		})
+	}
+}
+
 func TestFetchBeforeOK(t *testing.T) {
 	for _, cancel := range []bool{false, true} {
 		var got []byte
@@ -566,6 +629,36 @@ func TestEarlyPublicationCompletion(t *testing.T) {
 	}
 	if done != 1 || l.code != 0 {
 		t.Fatal(done, l.code)
+	}
+}
+
+func TestCloseDuringWithdrawal(t *testing.T) {
+	var withdrawals, closes int
+	e, l, _ := engine(t, true, zmoq.Handler{
+		OnSubscribe: func(o zmoq.Offer, _ zmoq.Track) {
+			if err := o.Wait(100); err != nil {
+				t.Fatal(err)
+			}
+		},
+		OnWithdraw: func(o zmoq.Offer, err error) {
+			withdrawals++
+			if err != zmoq.ErrTimeout {
+				t.Fatal(err)
+			}
+			if err := o.Session().Close(); err != nil {
+				t.Fatal(err)
+			}
+		},
+		OnClose: func(zmoq.Session, error) { closes++ },
+	})
+	e.Remote(8, false)
+	e.Input(8, wire.AppendSubscribe(nil, 0, track, wire.Params{Priority: 128}))
+	_, due, _ := e.Step(time.Now())
+	for range 3 {
+		e.Step(due)
+	}
+	if withdrawals != 1 || closes != 1 || len(l.data) != 0 {
+		t.Fatalf("withdrawals %d, closes %d, reply %x", withdrawals, closes, l.data)
 	}
 }
 

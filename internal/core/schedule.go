@@ -211,6 +211,11 @@ func (e *Engine) Step(now time.Time) (ready bool, deadline time.Time, retired bo
 		if !d.opened {
 			continue
 		}
+		// Another callback can cancel this request after its turn.
+		if d.req != nil && d.req.cause != nil {
+			d.stop(d.req.cause)
+			continue
+		}
 		if e.closing {
 			d.release(e.err())
 			continue

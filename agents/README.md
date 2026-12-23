@@ -30,7 +30,9 @@ As the initiator, keep the handle for cancellation. Requests on different stream
 
 As the responder, check the result of the acceptance call or `Offer.Reject`. To [defer a decision](status.md#wait-for-a-local-decision), retain the offer on the owner. `Offer.Wait(ms)` can shorten the deadline. Zero leaves it unchanged. Discard pending work on `OnWithdraw`.
 
-In `OnPublish`, an early `PUBLISH_DONE` leaves the offer deadline unchanged. After `AcceptPublish`, `zmoq` waits for late streams. If you reject the offer or it expires, the request slot is released once the rejection is sent.
+When a retained offer expires, `OnWithdraw` receives `zmoq.ErrTimeout`. Closing the session in that callback discards the queued rejection. If the session stays open, the request slot is released once the rejection is sent.
+
+In `OnPublish`, an early `PUBLISH_DONE` leaves the offer deadline unchanged. After `AcceptPublish`, `zmoq` waits for late streams. Rejecting the offer releases the slot after the reply, even if those streams never arrive.
 
 ## Start live delivery
 

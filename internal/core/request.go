@@ -560,6 +560,10 @@ func (r *request) step(now time.Time) {
 			o.Reject(2, "")
 			if r.offered && e.h.OnWithdraw != nil {
 				e.h.OnWithdraw(o, ErrTimeout)
+				// The timeout reply is queued but has not reached the transport.
+				if e.closing {
+					r.cancel(e.err())
+				}
 			}
 		} else if r.positionWait {
 			r.rejectUpdate(2) // TIMEOUT

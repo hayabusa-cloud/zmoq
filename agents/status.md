@@ -91,6 +91,9 @@ s.Recheck()
 | --- | --- |
 | Permission holds and the stream becomes writable | `zmoq` resumes at `ady`. A complete write reports `(5, nil)`. |
 | The owner revokes access before the next write | `zmoq` resets the stream. With no further progress the result is `(2, zmoq.ErrDenied)`. |
+| `Allow` closes the session | No new write starts. The result includes any bytes an outstanding write accepts, with `zmoq.ErrClosed`. |
 | A transport error ends the write first | The result keeps the accepted count and transport error, even if permission changes before the callback. |
 
 Counts exclude framing. Release the payload after the callback.
+
+For datagrams, the decision is immediate. If `Allow` closes the session or ends the publication, `Datagram` returns `zmoq.ErrClosed` without submitting the object.

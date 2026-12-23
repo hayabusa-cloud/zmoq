@@ -441,3 +441,170 @@ func TestWrittenBeforeRecheck(t *testing.T) {
 		t.Fatal(calls, l.resets)
 	}
 }
+
+func TestShutdownDuringSend(t *testing.T) {
+	for _, event := range []string{"write first", "stop first", "reset first", "late write", "late stop", "late reset"} {
+		t.Run(event, func(t *testing.T) {
+			var calls, closes int
+			e, l, p, g := publisher(t, zmoq.Handler{OnClose: func(_ zmoq.Session, err error) {
+				closes++
+				if calls != 1 || err != nil {
+					t.Error(calls, err)
+				}
+			}}, wire.Params{})
+			l.async = true
+			want := zmoq.ErrClosed
+			if err := g.Send(0, payload, func(n int, err error) {
+				calls++
+				if n != 1 || err != want {
+					t.Errorf("result (%d, %v), want (1, %v)", n, err, want)
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			e.Step(now)
+			e.Step(now)
+			if !bytes.Equal(l.pending, payload) {
+				t.Fatal("missing payload loan")
+			}
+			if err := g.Finish(); err != nil {
+				t.Fatal(err)
+			}
+			switch event {
+			case "write first":
+				want = errors.New("write failed")
+				e.Written(7, 1, want)
+			case "stop first":
+				want = &zmoq.Error{Scope: "stop", Code: 1}
+				e.Stopped(7, want)
+			case "reset first":
+				want = zmoq.ErrCanceled
+				if err := g.Reset(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := p.Session().Close(); err != nil {
+				t.Fatal(err)
+			}
+			// The transport can report a stop or completion before the next Step.
+			switch event {
+			case "late stop":
+				e.Stopped(7, nil)
+			case "late reset":
+				if err := g.Reset(); err != zmoq.ErrClosed {
+					t.Error("late reset", err)
+				}
+			}
+			// A duplicate completion cannot advance the prefix or change the cause.
+			e.Written(7, 1, errors.New("late write failure"))
+			for range 3 {
+				e.Step(now)
+			}
+			if calls != 1 || closes != 1 {
+				t.Fatal(calls, closes)
+			}
+		})
+	}
+}
+
+func TestShutdownDuringUpdate(t *testing.T) {
+	lost := errors.New("connection lost")
+	for _, event := range []string{"stop first", "late stop", "late write"} {
+		var calls int
+		want := lost
+		e, _, _ := pendingUpdate(t, func(_ zmoq.Subscription, err error) {
+			calls++
+			if err != want {
+				t.Errorf("%s: got %v, want %v", event, err, want)
+			}
+		})
+		if event == "stop first" {
+			e.Stopped(8, nil)
+			want = zmoq.ErrCanceled
+		}
+		e.Lost(lost)
+		if event == "late stop" {
+			e.Stopped(8, nil)
+		}
+		e.Written(8, 1, errors.New("update failed"))
+		e.Step(time.Now())
+		if calls != 1 {
+			t.Fatal(event, calls)
+		}
+	}
+}
+
+func TestCancelBeforeResume(t *testing.T) {
+	for _, closeSession := range []bool{false, true} {
+		var paused zmoq.Delivery
+		var active zmoq.Subscription
+		var ends, streams, done int
+		e, l, s := engine(t, false, zmoq.Handler{
+			OnData: func(d zmoq.Delivery, _ []byte) int {
+				paused = d
+				return 1
+			},
+			OnEnd: func(_ zmoq.Delivery, err error) {
+				ends++
+				if err != zmoq.ErrCanceled {
+					t.Error("delivery", err)
+				}
+			},
+			OnSubgroupEnd: func(_ zmoq.Subscription, _ zmoq.Group, err error) {
+				streams++
+				if ends != 1 || err != zmoq.ErrCanceled {
+					t.Error("subgroup", ends, err)
+				}
+			},
+			OnDone: func(sub zmoq.Subscription, err error) {
+				if err != zmoq.ErrCanceled {
+					t.Fatal(err)
+				}
+				if sub == active {
+					done++
+					if streams != 1 {
+						t.Error("subscription ended before its stream")
+					}
+					return
+				}
+				// The active request has already had its turn.
+				if err := active.Cancel(); err != nil {
+					t.Fatal(err)
+				}
+				if closeSession {
+					if err := sub.Session().Close(); err != nil {
+						t.Fatal(err)
+					}
+				}
+			},
+		})
+		var err error
+		active, err = s.Subscribe(track)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, err := s.Subscribe(zmoq.Track{Namespace: []string{"s"}, Name: "other"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now()
+		e.Step(now)
+		e.Input(0, []byte{4, 2, 7, 0})
+		e.Input(4, []byte{4, 2, 8, 0})
+		e.Remote(7, true)
+		e.Input(7, []byte{0x58, 7, 1, 128, 0, 3, 'a', 'b', 'c'})
+		if err := paused.Resume(); err != nil {
+			t.Fatal(err)
+		}
+		if err := other.Cancel(); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			e.Step(now)
+		}
+		if l.resumes != 0 || ends != 1 || streams != 1 || done != 1 {
+			t.Errorf("close %t: resumes %d, ends %d, streams %d, done %d", closeSession, l.resumes, ends, streams, done)
+		}
+	}
+}

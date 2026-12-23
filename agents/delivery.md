@@ -10,6 +10,8 @@ Track each incoming object by its `Delivery` and each outgoing stream by its `Su
 
 For example, if `OnData` offers `ready` and you consume `re`, return `2`. When the sink has room, call `Delivery.Resume()` on the owner. Expect `ady` across one or more callbacks unless the delivery ends first.
 
+Canceling a subscription discards queued resumes and ends active deliveries with `zmoq.ErrCanceled`. This applies even if you cancel in `OnObject` for an empty object or in `OnData` after consuming the final span. A later session close preserves that error. If you close first, `OnEnd` reports `zmoq.ErrClosed`.
+
 For [forwarding](relay.md#forward-objects-yourself), save `d.FirstObject()` in `OnObject`. It identifies the original first object of a live subgroup. The header flag `m.Group.First` stays set on subsequent objects.
 
 ## Send one object

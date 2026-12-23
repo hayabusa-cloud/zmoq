@@ -51,4 +51,6 @@ If an update’s fill cannot reserve a sender, the entire update fails. The subs
 
 Serialize `FetchWriter.Send` and `Mark` using the [stream retry rules](delivery.md#who-retries). Use `Gap` for a known remaining range. `ErrFiltered` means nothing remains to mark. Call `Finish` after the last admission and release writer state in `OnFetchClosed`.
 
-Use `FetchWriter.Reset` to abandon only the fill. Keep admitted payloads immutable until their results arrive. While the subscription stays open, `zmoq` submits the remaining `FETCH_HEADER` bytes before resetting the stream, even if the publication is then aborted. Native QUIC requests reliable delivery of that prefix. WebTransport protects only its own stream association, so the peer may miss the fill ID.
+Use `FetchWriter.Reset` to abandon only the fill. Keep admitted payloads immutable until their results arrive. While the subscription stays open, `zmoq` submits the remaining `FETCH_HEADER` bytes before resetting the stream, even if the publication is then aborted. Closing the session in the payload result stops further writes.
+
+Native QUIC requests reliable delivery of the header prefix. WebTransport protects only its own stream association, so the peer may miss the fill ID.

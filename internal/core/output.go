@@ -152,9 +152,12 @@ func (e *Engine) Written(id uint64, n int, err error) {
 	}
 	s.tx.pending = false
 	s.apply(n, err)
+	// Shutdown fixes the cause before the next owner turn. A late result
+	// still contributes its accepted bytes and schedules settlement.
+	failed := s.tx.cause != nil && !e.closing
 	if a := s.send; a != nil {
 		// Commit the result before a later revocation can change its cause.
-		if s.tx.cause != nil && a.cause == nil {
+		if failed && a.cause == nil {
 			a.abort(s.tx.cause)
 			return
 		}
@@ -163,7 +166,7 @@ func (e *Engine) Written(id uint64, n int, err error) {
 	}
 	if r := s.req; r != nil {
 		// A later FIN must observe the failed write even before Step.
-		if s.tx.cause != nil && r.cause == nil {
+		if failed && r.cause == nil {
 			r.cancel(s.tx.cause)
 			return
 		}
@@ -217,7 +220,7 @@ func (e *Engine) Available(uni bool) {
 
 func (e *Engine) Stopped(id uint64, err error) {
 	s := e.streams[id]
-	if s == nil {
+	if s == nil || e.closing {
 		return
 	}
 	switch {

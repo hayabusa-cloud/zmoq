@@ -245,6 +245,80 @@ func TestFillResetOnAbort(t *testing.T) {
 	}
 }
 
+func TestFillResetDuringSend(t *testing.T) {
+	for _, closeSession := range []bool{false, true} {
+		var w zmoq.FetchWriter
+		var calls, closed int
+		h := zmoq.Handler{
+			OnFill: func(_ zmoq.Publication, writer zmoq.FetchWriter, _ zmoq.Fill) { w = writer },
+			Allow: func(zmoq.Attempt) bool {
+				if calls == 0 {
+					if err := w.Reset(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return true
+			},
+			OnFetchClosed: func(_ zmoq.FetchWriter, err error) {
+				closed++
+				want := zmoq.ErrCanceled
+				if closeSession {
+					want = zmoq.ErrClosed
+				}
+				if err != want {
+					t.Error(err)
+				}
+			},
+		}
+		params := wire.Params{Priority: 128, Fill: &wire.Params{Priority: 128}}
+		e, l, p := subscribe(t, h, params, zmoq.Info{Largest: &zmoq.Location{Group: 1}}, testLimits)
+		if err := w.Send(zmoq.Object{Group: group}, payload, func(n int, err error) {
+			calls++
+			if n != 0 || err != zmoq.ErrCanceled {
+				t.Error(n, err)
+			}
+			if closeSession {
+				if err := p.Session().Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for range 4 {
+			e.Step(time.Now())
+		}
+		want := []byte{5, 0} // Only the fill identifier may precede the reset.
+		if closeSession {
+			want = nil
+		}
+		if calls != 1 || closed != 1 || !bytes.Equal(l.data, want) {
+			t.Fatalf("close %t: results %d, closes %d, bytes %x", closeSession, calls, closed, l.data)
+		}
+	}
+}
+
+func TestFillResetAfterClose(t *testing.T) {
+	var w zmoq.FetchWriter
+	var closed error
+	h := zmoq.Handler{
+		OnFill:        func(_ zmoq.Publication, writer zmoq.FetchWriter, _ zmoq.Fill) { w = writer },
+		OnFetchClosed: func(_ zmoq.FetchWriter, err error) { closed = err },
+	}
+	params := wire.Params{Priority: 128, Fill: &wire.Params{Priority: 128}}
+	e, l, p := subscribe(t, h, params, zmoq.Info{Largest: &zmoq.Location{Group: 1}}, testLimits)
+	if err := p.Session().Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.ResetWith(0x12); err != zmoq.ErrClosed {
+		t.Error("late reset", err)
+	}
+	e.Step(time.Now())
+	if closed != zmoq.ErrClosed || len(l.data) != 0 {
+		t.Fatal(closed, l.data)
+	}
+}
+
 func TestFillResetPrefix(t *testing.T) {
 	for _, state := range []string{"before write", "short", "borrowed", "empty FIN"} {
 		t.Run(state, func(t *testing.T) {

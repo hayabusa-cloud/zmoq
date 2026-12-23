@@ -219,6 +219,57 @@ func TestPublicationAbort(t *testing.T) {
 	}
 }
 
+func TestCloseDuringSendCheck(t *testing.T) {
+	for _, allow := range []bool{true, false} {
+		h := zmoq.Handler{Allow: func(a zmoq.Attempt) bool {
+			if a.Accepted == 0 {
+				return true
+			}
+			if err := a.Publication.Session().Close(); err != nil {
+				t.Fatal(err)
+			}
+			return allow
+		}}
+		e, l, _, g := publisher(t, h, wire.Params{})
+		l.cap = 7 // Six header bytes and one payload byte.
+		calls := 0
+		if err := g.Send(0, payload, func(n int, err error) {
+			calls++
+			if n != 1 || err != zmoq.ErrClosed {
+				t.Error(allow, n, err)
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now()
+		e.Step(now)
+		e.Step(now)
+		l.cap = 64
+		e.Writable(7)
+		for range 3 {
+			e.Step(now)
+		}
+		if calls != 1 || len(l.data) != 7 {
+			t.Fatal(allow, calls, l.data)
+		}
+	}
+}
+
+func TestEndDuringDatagramCheck(t *testing.T) {
+	for _, closeSession := range []bool{true, false} {
+		h := zmoq.Handler{Allow: func(a zmoq.Attempt) bool {
+			if closeSession {
+				return a.Publication.Session().Close() == nil
+			}
+			return a.Publication.Finish() == nil
+		}}
+		_, l, p := subscribe(t, h, wire.Params{}, zmoq.Info{}, testLimits)
+		if err := p.Datagram(group, 0, payload); err != zmoq.ErrClosed || len(l.data) != 0 {
+			t.Fatal(closeSession, err, l.data)
+		}
+	}
+}
+
 func TestRevoke(t *testing.T) {
 	for _, cut := range []int{0, 1, 4, 6, 7, 8} {
 		allow := true

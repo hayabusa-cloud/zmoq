@@ -137,6 +137,13 @@ func (d *receiver) end(err error) {
 	d.active = false
 	d.paused = false
 	if d.e.h.OnEnd != nil {
+		// OnObject or the final OnData can cancel before completion.
+		if err == nil {
+			err = d.req.cause
+			if err == nil && d.e.closing {
+				err = d.e.err()
+			}
+		}
 		d.e.h.OnEnd(Delivery{d, d.gen}, err)
 	}
 }

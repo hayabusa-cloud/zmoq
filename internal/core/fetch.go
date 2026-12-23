@@ -231,7 +231,7 @@ func (w FetchWriter) Reset() error { return w.reset(ErrCanceled) }
 
 func (w FetchWriter) reset(err error) error {
 	a := w.g.s
-	if a == nil || w.g.gen != a.gen || !a.used || a.cause != nil || a.resetAfterHeader != nil {
+	if !w.g.live() || a.resetAfterHeader != nil {
 		return ErrClosed
 	}
 	if a.req.kind == wire.Fetch || a.prefix == 0 && (a.started || a.finishing) {
