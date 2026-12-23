@@ -1,0 +1,133 @@
+name: Benchmarks
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  benchmarks:
+    name: Linux/${{ matrix.arch }}
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' ||
+       github.event.workflow_run.event == 'public' ||
+       github.event.workflow_run.event == 'workflow_dispatch')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-latest}
+          - {arch: arm64, runner: ubuntu-26.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    concurrency:
+      group: ${{ github.workflow }}-${{ matrix.arch }}
+      cancel-in-progress: true
+    env:
+      GOMAXPROCS: '1'
+      BUNDLE: zmoq-tests-${{ matrix.arch }}-1.27.x
+      SOURCE_RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.BUNDLE }}
+          run-id: ${{ env.SOURCE_RUN }}
+          github-token: ${{ github.token }}
+          path: tests
+      - name: Measure live sends, idle turns, wire framing and relay delivery
+        env:
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(<tests/revision.txt)" = "$SOURCE_SHA"
+          # Rerunning failed jobs can reuse an earlier successful build.
+          IFS='/ ' read -r run attempt bundle < tests/build.txt
+          [[ $run == "$SOURCE_RUN" && $bundle == "$BUNDLE" && $attempt =~ ^[1-9][0-9]*$ ]]
+          (( attempt <= SOURCE_ATTEMPT ))
+          kernel=$(uname -r)
+          dpkg --compare-versions "${kernel%%-*}" ge 6.18
+          if [[ $(uname -m) == aarch64 ]] && ! grep -qw uscat /proc/cpuinfo; then
+            echo 'The arm64 service requires FEAT_LSE2.' >&2
+            exit 1
+          fi
+          memlock_kib=$(ulimit -l)
+          if [[ $memlock_kib != unlimited ]] && (( memlock_kib < 65536 )); then
+            sudo prlimit --pid "$$" --memlock=67108864:67108864
+          fi
+          mkdir results
+          cp tests/{revision,build,go-version,modules}.txt results/
+          {
+            uname -srmo
+            lscpu
+            taskset -pc "$$"
+            echo "GOMAXPROCS=$GOMAXPROCS"
+            echo "memlock (KiB): $(ulimit -l)"
+          } > results/environment.txt
+          for suite in core wire relay; do
+            binary="tests/normal/$suite.test"
+            chmod u+x "$binary"
+            "$binary" -test.run='^$' -test.bench=. -test.benchmem \
+              -test.benchtime=200ms -test.count=10 -test.cpu=1 -test.timeout=120s \
+              2>&1 | tee "results/$suite.txt"
+          done
+      - name: Check all ten samples per workload and publish the means
+        shell: bash
+        run: |
+          workloads=(Send/direct Send/short Idle Frame Object FetchRecord Relay/single Relay/replicated)
+          {
+            printf 'Mean of ten samples on `%s` with `%s`.\n\n' "$(<results/revision.txt)" "$(<results/go-version.txt)"
+            echo '| Workload | ns/op | B/op | allocs/op |'
+            echo '| --- | ---: | ---: | ---: |'
+            awk -v cases="${workloads[*]}" '
+              function number(x) { return x ~ /^[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$/ }
+              BEGIN {
+                n = split(cases, names, " ")
+                for (i = 1; i <= n; i++) samples[names[i]] = 0
+              }
+              /^Benchmark/ {
+                name = $1
+                sub(/^Benchmark/, "", name)
+                sub(/-1$/, "", name)
+                delete metric
+                for (i = 4; i <= NF; i += 2) metric[$i] = $(i-1)
+                if ($2 !~ /^[1-9][0-9]*$/ || !number(metric["ns/op"]) ||
+                    !number(metric["B/op"]) || !number(metric["allocs/op"])) {
+                  print "Invalid sample: " $0 > "/dev/stderr"
+                  exit 1
+                }
+                if (!(name in samples)) names[++n] = name
+                samples[name]++
+                ns[name] += metric["ns/op"]
+                bytes[name] += metric["B/op"]
+                allocs[name] += metric["allocs/op"]
+              }
+              END {
+                for (i = 1; i <= n; i++) {
+                  name = names[i]
+                  if (samples[name] != 10) {
+                    printf "%s produced %d of 10 samples\n", name, samples[name] > "/dev/stderr"
+                    exit 1
+                  }
+                  printf "| `%s` | %.2f | %.2f | %.2f |\n", name, ns[name]/10, bytes[name]/10, allocs[name]/10
+                }
+              }' results/{core,wire,relay}.txt
+          } > summary.md
+          mv summary.md results/
+          cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: zmoq-benchmarks-${{ matrix.arch }}
+          path: results/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 30
