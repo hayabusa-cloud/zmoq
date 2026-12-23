@@ -608,3 +608,84 @@ func TestCancelBeforeResume(t *testing.T) {
 		}
 	}
 }
+
+type controlLoan struct{ link }
+
+func (l *controlLoan) Write(_ uint64, p []byte, _ bool) (int, error) {
+	l.pending = p
+	return 0, core.ErrPending
+}
+
+func TestControlWriteFailure(t *testing.T) {
+	failed := errors.New("control write failed")
+	lost := errors.New("connection lost")
+	for _, tc := range []struct {
+		name      string
+		ready     bool
+		lossFirst bool
+	}{
+		{"SETUP", false, false},
+		{"GOAWAY", true, false},
+		{"loss before SETUP result", false, true},
+		{"loss before GOAWAY result", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var s zmoq.Session
+			var calls int
+			var openErr, closeErr error
+			h := zmoq.Handler{
+				OnReady:     func(session zmoq.Session) { s = session },
+				OnOpenError: func(err error) { calls++; openErr = err },
+				OnClose:     func(_ zmoq.Session, err error) { calls++; closeErr = err },
+			}
+			l := &controlLoan{}
+			l.uni = 2
+			e, err := core.New(core.Opening{WebTransport: true}, zmoq.Config{Handler: h, Limits: testLimits}, l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			e.Step(now)
+			if tc.ready {
+				e.Written(2, len(l.pending), nil)
+				l.pending = nil
+				e.Remote(3, true)
+				e.Input(3, wire.AppendSetup(nil, "", ""))
+				e.Step(now)
+				if err := s.GoAway("", 0); err != nil {
+					t.Fatal(err)
+				}
+				e.Step(now)
+			}
+			if len(l.pending) == 0 {
+				t.Fatal("missing control write")
+			}
+			want := failed
+			if tc.lossFirst {
+				want = lost
+				e.Lost(lost)
+				if _, _, retired := e.Step(now); retired {
+					t.Fatal("retired with a control write pending")
+				}
+			}
+			e.Written(2, 1, failed)
+			if calls != 0 {
+				t.Fatal("inline callback", openErr, closeErr)
+			}
+			if tc.ready {
+				if _, err := s.Subscribe(track); err != zmoq.ErrClosed {
+					t.Error("subscription after control failure", err)
+				}
+			}
+			if !tc.lossFirst {
+				e.Lost(lost)
+			}
+			if _, _, retired := e.Step(now); !retired || calls != 1 {
+				t.Fatal("retirement", retired, calls)
+			}
+			if tc.ready && closeErr != want || !tc.ready && openErr != want {
+				t.Fatalf("OnOpenError %v, OnClose %v, want %v", openErr, closeErr, want)
+			}
+		})
+	}
+}

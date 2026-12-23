@@ -62,6 +62,7 @@ GOWORK=off go test -count=1 -run '^TestPoolAfterFlaggedReset$' ./relay
 | Behavior | Tests in `./internal/core` |
 | --- | --- |
 | [ID reservation on cancellation, reordering and reuse with one slot](README.md#choose-a-request) | `TestCanceledRequestID`, `TestSparseRequestIDs` |
+| [SETUP or GOAWAY write failure and connection loss](session.md#session-lifecycle) | `TestControlWriteFailure` |
 | [Session closure during authorization or a fill update](session.md#open-a-session) | `TestCloseDuringOfferAuthorization`, `TestCloseDuringFillUpdate` |
 | [Shutdown with a pending write or reset](session.md#close) | `TestShutdownDuringSend`, `TestShutdownDuringUpdate`, `TestFillResetAfterClose` |
 | [Offer expiry, rejection and late streams](README.md#choose-a-request) | `TestCloseDuringWithdrawal`, `TestDeclinedPublication`, `TestEarlyPublicationCompletion` |

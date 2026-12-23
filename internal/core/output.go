@@ -171,6 +171,10 @@ func (e *Engine) Written(id uint64, n int, err error) {
 			return
 		}
 		e.requestsDue.add(s.slot)
+	} else if failed {
+		// SETUP and GOAWAY failures close admission before the next event.
+		e.shutdown(s.tx.cause, true)
+		return
 	}
 	e.wake()
 }
