@@ -144,7 +144,8 @@ func (o *Opening) Close() error {
 // Accept arms one server opening. A refusal leaves o reusable.
 func (b *Binding) Accept(o *Opening) error { return b.admit(o, true, netip.AddrPort{}) }
 
-// Dial starts a client opening. A refusal leaves o reusable.
+// Dial starts a client opening using [Binding.LocalAddr] as the source.
+// Bind to a concrete IP in the peer's address family. A refusal leaves o reusable.
 func (b *Binding) Dial(peer netip.AddrPort, o *Opening) error { return b.admit(o, false, peer) }
 
 func (b *Binding) admit(o *Opening, server bool, peer netip.AddrPort) error {

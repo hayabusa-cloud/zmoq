@@ -97,6 +97,8 @@ func (b *Binding) Middleware() urex.Middleware { return b.driver.Middleware() }
 func (b *Binding) Handler() *wt.Handler { return &b.handler }
 
 // Connect issues a WebTransport CONNECT after peer SETTINGS permit it.
+// On a final non-2xx response, call Finish(nil) on the returned exchange
+// in the client's OnHeaders. The response body remains readable.
 func Connect(c *zh3.Conn, authority, path, origin string) (zh3.Exchange, error) {
 	return c.Request([]zh3.Field{
 		{Name: ":method", Value: "CONNECT"}, {Name: ":protocol", Value: "webtransport-h3"},

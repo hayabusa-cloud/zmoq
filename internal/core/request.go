@@ -487,16 +487,14 @@ func (r *request) watch() bool {
 }
 
 func (r *request) offer() {
-	e, h := r.e, r.e.h
 	o := Offer{r.key()}
 	t, p := o.Track(), r.params
-	r.offered = true
 	switch {
 	case reserved(t):
 		o.Reject(0x10, "")
-	case e.goingAway:
+	case r.e.goingAway:
 		o.Reject(6, "")
-	case p.SubgroupTimeout != 0 && !e.open.TimedFinish && r.livePublisher():
+	case p.SubgroupTimeout != 0 && !r.e.open.TimedFinish && r.livePublisher():
 		o.Reject(3, "unsupported parameter")
 	case !p.Filter.Valid() || r.kind == wire.Fetch && (p.Filter.Mode == Relative || p.Filter.Mode == Next):
 		o.Reject(0x11, "")
@@ -504,11 +502,21 @@ func (r *request) offer() {
 		o.Reject(0x36, "")
 	case !r.authorize(t, p):
 		o.Reject(1, "")
+	case o.valid():
+		r.dispatchOffer(o, t)
+	}
+}
+
+func (r *request) dispatchOffer(o Offer, t Track) {
+	// Authorize can close the session before the application sees the offer.
+	r.offered = true
+	h := r.e.h
+	switch {
 	case r.kind == wire.Subscribe && h.OnSubscribe != nil:
 		h.OnSubscribe(o, t)
 	case r.kind == wire.Fetch && h.OnFetch != nil:
 		h.OnFetch(o, t)
-	case r.kind == wire.Publish && p.TracksID != nil && !r.parent.valid():
+	case r.kind == wire.Publish && r.params.TracksID != nil && !r.parent.valid():
 		o.Reject(0x20, "")
 	case r.kind == wire.Publish && h.OnPublish != nil:
 		h.OnPublish(o, t, r.info())
@@ -591,6 +599,10 @@ func (r *request) step(now time.Time) {
 		m := r.deferred
 		r.deferred = nil
 		r.applyUpdate(*m)
+		// The update callback can cancel the request or close the session.
+		if r.cause != nil || e.closing {
+			return
+		}
 	}
 	if r.tx.active {
 		if err := r.write(); err != nil {

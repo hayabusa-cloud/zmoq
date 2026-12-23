@@ -224,6 +224,8 @@ func (r *request) checkUpdate(p, next *wire.Params) uint64 {
 	switch {
 	case reserved(t) || !r.authorize(t, *next):
 		return 1
+	case r.ending:
+		return 10 // Finish during authorization.
 	case p.SubgroupTimeout != 0 && !r.e.open.TimedFinish:
 		return 3
 	case p.InvalidFilter || next.Filters != nil && !next.Filters.Valid(wire.MaxRanges):
@@ -256,7 +258,12 @@ func (r *request) applyUpdate(m wire.Message) {
 	}
 	h, k := r.e.h, r.key()
 	next := r.merged(m.Params, m.Present)
-	if bad := r.checkUpdate(&m.Params, &next); bad != 0 {
+	bad := r.checkUpdate(&m.Params, &next)
+	// Cancellation during authorization takes precedence over either decision.
+	if !k.valid() {
+		return
+	}
+	if bad != 0 {
 		r.rejectUpdate(bad)
 		return
 	}
@@ -317,7 +324,7 @@ func (r *request) applyUpdate(m wire.Message) {
 		if r.livePublisher() {
 			r.startFill()
 		}
-		if h.OnChange != nil {
+		if h.OnChange != nil && k.valid() {
 			h.OnChange(Publication{k}, k.Options())
 		}
 	}

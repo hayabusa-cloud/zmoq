@@ -62,11 +62,13 @@ GOWORK=off go test -count=1 -run '^TestPoolAfterFlaggedReset$' ./relay
 | Behavior | Tests in `./internal/core` |
 | --- | --- |
 | [ID reservation on cancellation, reordering and reuse with one slot](README.md#choose-a-request) | `TestCanceledRequestID`, `TestSparseRequestIDs` |
+| [Session closure during authorization or a fill update](session.md#open-a-session) | `TestCloseDuringOfferAuthorization`, `TestCloseDuringFillUpdate` |
 | [Offer expiry, rejection and late streams](README.md#choose-a-request) | `TestDeclinedPublication`, `TestEarlyPublicationCompletion` |
 | [Watch filters for live delivery and fills](README.md#follow-a-prefix) | `TestWatchFilterSets` |
 | [Prefix changes, stale removals and cancellation](README.md#follow-a-prefix) | `TestPrefixUpdateAndStaleWithdrawal`, `TestCancelDuringPrefixUpdate` |
 | [Partial writes, error ordering, deadlines and slot reuse](delivery.md#who-retries) | `TestRequestWait`, `TestUpdateFailureOrder`, `TestRequestDeadlineDuringLoan`, `TestCancelDuringRequestLoan` |
-| [Crossed updates, missing decisions and explicit rejection](delivery.md#change-a-subscription) | `TestUpdateBehindPublishOK`, `TestUpdateResponseFIN`, `TestWatchUpdateDecision`, `TestRejectedLiveUpdate`, `TestRejectedFetchUpdate` |
+| [Crossed updates and cancellation during a deferred update](delivery.md#change-a-subscription) | `TestUpdateBehindPublishOK`, `TestCancelDuringDeferredUpdate` |
+| [Missing decisions and explicit rejection](delivery.md#change-a-subscription) | `TestUpdateResponseFIN`, `TestWatchUpdateDecision`, `TestRejectedLiveUpdate`, `TestRejectedFetchUpdate` |
 | [Which peer can change range filters](delivery.md#change-a-subscription) | `TestPublisherRangeFilters`, `TestSubscriberRangeFilterOnPublish` |
 | [Position lookup, reply credit, timeout and cancellation](delivery.md#resolve-the-position) | `TestUpdatePositionWait` |
 | [One incoming update per stream, acceptance and reply credit](delivery.md#change-a-subscription) | `TestIncomingUpdateLimit`, `TestUpdateDuringAcceptance`, `TestIncomingUpdateCredit` |

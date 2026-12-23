@@ -48,6 +48,86 @@ func updateReceiver(t *testing.T, changes *int) (*core.Engine, *link, zmoq.Publi
 	return e, l, pub
 }
 
+func TestCloseDuringFillUpdate(t *testing.T) {
+	for _, at := range []string{"allow", "deny", "fill"} {
+		t.Run(at, func(t *testing.T) {
+			var pub zmoq.Publication
+			var fills, closed, results int
+			e, l, _ := engine(t, true, zmoq.Handler{
+				Authorize: func(s zmoq.Session, _ zmoq.Track, _ []zmoq.Token) bool {
+					if pub == (zmoq.Publication{}) || at == "fill" {
+						return true
+					}
+					if err := s.Close(); err != nil {
+						t.Fatal(err)
+					}
+					return at == "allow"
+				},
+				OnSubscribe: func(o zmoq.Offer, _ zmoq.Track) {
+					var err error
+					pub, err = o.AcceptAt(zmoq.Location{Group: 3})
+					if err != nil {
+						t.Fatal(err)
+					}
+				},
+				OnFill: func(p zmoq.Publication, _ zmoq.FetchWriter, _ zmoq.Fill) {
+					fills++
+					if err := p.Session().Close(); err != nil {
+						t.Error(err)
+					}
+				},
+				OnFetchClosed: func(_ zmoq.FetchWriter, err error) {
+					closed++
+					if err != zmoq.ErrClosed {
+						t.Error(err)
+					}
+				},
+				OnChange: func(zmoq.Publication, zmoq.Options) { t.Error("change after close") },
+			})
+			now := time.Now()
+			e.Remote(0, false)
+			e.Input(0, wire.AppendSubscribe(nil, 0, track, wire.Params{Priority: 128}))
+			e.Step(now)
+			e.Step(now)
+			g, err := pub.OpenSubgroup(group)
+			if err != nil {
+				t.Fatal(err)
+			}
+			l.async = true
+			if err := g.Send(0, payload, func(n int, err error) {
+				results++
+				if n != 1 || err != zmoq.ErrClosed {
+					t.Error(n, err)
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			e.Step(now)
+			e.Step(now)
+			if !bytes.Equal(l.pending, payload) {
+				t.Fatal("missing payload loan")
+			}
+			p := wire.Params{Priority: 128, Fill: &wire.Params{Priority: 128}}
+			e.Input(0, wire.AppendMessage(nil, wire.RequestUpdate, wire.Message{ID: 2, Params: p}))
+			e.Step(now)
+			if results != 0 {
+				t.Fatal("settled before the transport returned the payload")
+			}
+			e.Written(7, 1, nil)
+			for range 3 {
+				e.Step(now)
+			}
+			wantFills := 0
+			if at == "fill" {
+				wantFills = 1
+			}
+			if results != 1 || fills != wantFills || closed != wantFills {
+				t.Fatalf("results %d, fills %d, closed %d", results, fills, closed)
+			}
+		})
+	}
+}
+
 func TestFillUpdateCapacity(t *testing.T) {
 	var p zmoq.Publication
 	e, l, _ := engineWithLimits(t, true, zmoq.Handler{
@@ -109,19 +189,35 @@ func TestFinishWithDeferredUpdate(t *testing.T) {
 		{"watch", wire.SubscribeTracks, wire.RequestOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, early := range []bool{true, false} {
+			for _, when := range []string{"coalesced", "separate", "authorization"} {
+				var onUpdate func() error
+				accepted := func(finish func() error, err error) {
+					t.Helper()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if when == "authorization" {
+						onUpdate = finish
+					} else if err := finish(); err != nil {
+						t.Fatal(err)
+					}
+				}
 				e, l, _ := engine(t, true, zmoq.Handler{
+					Authorize: func(zmoq.Session, zmoq.Track, []zmoq.Token) bool {
+						if onUpdate != nil {
+							if err := onUpdate(); err != nil {
+								t.Fatal(err)
+							}
+						}
+						return true
+					},
 					OnSubscribe: func(o zmoq.Offer, _ zmoq.Track) {
 						p, err := o.Accept()
-						if err != nil || p.Finish() != nil {
-							t.Fatal("finish publication", err)
-						}
+						accepted(p.Finish, err)
 					},
 					OnWatch: func(o zmoq.Offer, _ zmoq.WatchKind, _ []string) {
 						w, err := o.AcceptWatch()
-						if err != nil || w.Finish() != nil {
-							t.Fatal("finish watch", err)
-						}
+						accepted(w.Finish, err)
 					},
 					OnChange:      func(zmoq.Publication, zmoq.Options) { t.Fatal("late change") },
 					OnWatchUpdate: func(zmoq.Watch, []string) { t.Fatal("late watch change") },
@@ -130,7 +226,7 @@ func TestFinishWithDeferredUpdate(t *testing.T) {
 				e.Remote(8, false)
 				req := wire.AppendMessage(nil, tc.kind, wire.Message{Track: track, Params: wire.Params{Priority: 128}})
 				update := wire.AppendMessage(nil, wire.RequestUpdate, wire.Message{ID: 2, Present: wire.Pause, Params: wire.Params{Priority: 128, Paused: true}})
-				if early {
+				if when == "coalesced" {
 					e.Input(8, append(req, update...))
 				} else {
 					e.Input(8, req)
@@ -147,7 +243,7 @@ func TestFinishWithDeferredUpdate(t *testing.T) {
 					want = append(want, wire.AppendResult(nil, wire.PublishDone, 8, 0, "")...)
 				}
 				if c != 0 || kind != tc.reply || !bytes.Equal(l.data[n:], want) || l.stops != 0 || l.resets != 0 {
-					t.Fatal(early, l.data, l.code, l.stops, l.resets)
+					t.Fatal(when, l.data, l.code, l.stops, l.resets)
 				}
 			}
 		})
@@ -818,6 +914,49 @@ func TestUpdateBehindPublishOK(t *testing.T) {
 	e.Step(time.Now())
 	if states != 1 || updates != 1 || hints != 1 {
 		t.Fatal("callbacks after acceptance", states, updates, hints)
+	}
+}
+
+func TestCancelDuringDeferredUpdate(t *testing.T) {
+	for _, closeSession := range []bool{false, true} {
+		var updates, ends int
+		var outcome error
+		e, l, _ := engine(t, true, zmoq.Handler{
+			OnPublish: func(o zmoq.Offer, _ zmoq.Track, _ zmoq.Info) {
+				if _, err := o.AcceptPublish(); err != nil {
+					t.Fatal(err)
+				}
+			},
+			OnState: func(s zmoq.Subscription, _ zmoq.Options, _ zmoq.Info) {
+				updates++
+				var err error
+				if closeSession {
+					err = s.Session().Close()
+				} else {
+					err = s.Cancel()
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			},
+			OnDone: func(_ zmoq.Subscription, err error) {
+				ends++
+				outcome = err
+			},
+		})
+		e.Remote(8, false)
+		e.Input(8, wire.AppendMessage(nil, wire.Publish, wire.Message{Track: track, Alias: 7, Params: wire.Params{Priority: 128}}))
+		e.Input(8, priorityUpdate(2))
+		for range 4 {
+			e.Step(time.Now())
+		}
+		want := zmoq.ErrCanceled
+		if closeSession {
+			want = zmoq.ErrClosed
+		}
+		if updates != 1 || ends != 1 || outcome != want || len(l.data) != 0 {
+			t.Errorf("close session %t: updates %d, ends %d (%v), reply %x", closeSession, updates, ends, outcome, l.data)
+		}
 	}
 }
 

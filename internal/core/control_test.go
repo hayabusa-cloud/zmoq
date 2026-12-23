@@ -12,6 +12,31 @@ import (
 	"code.hybscloud.com/zmoq/internal/wire"
 )
 
+func TestCloseDuringOfferAuthorization(t *testing.T) {
+	for _, allow := range []bool{false, true} {
+		var closes int
+		e, _, _ := engine(t, true, zmoq.Handler{
+			Authorize: func(s zmoq.Session, _ zmoq.Track, _ []zmoq.Token) bool {
+				if err := s.Close(); err != nil {
+					t.Fatal(err)
+				}
+				return allow
+			},
+			OnSubscribe: func(zmoq.Offer, zmoq.Track) { t.Error("offered after close") },
+			OnWithdraw:  func(zmoq.Offer, error) { t.Error("withdrew an unseen offer") },
+			OnClose:     func(zmoq.Session, error) { closes++ },
+		})
+		e.Remote(8, false)
+		e.Input(8, wire.AppendSubscribe(nil, 0, track, wire.Params{Priority: 128}))
+		for range 3 {
+			e.Step(time.Now())
+		}
+		if closes != 1 {
+			t.Fatal("session closes", closes)
+		}
+	}
+}
+
 func TestEmptyTrackName(t *testing.T) {
 	ns := zmoq.Track{Namespace: track.Namespace}
 	_, _, s := engine(t, false, zmoq.Handler{})

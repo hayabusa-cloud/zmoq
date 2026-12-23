@@ -6,12 +6,12 @@ require (
 	code.hybscloud.com/cove v0.2.1
 	code.hybscloud.com/iofd v0.3.8
 	code.hybscloud.com/iox v0.4.2
-	code.hybscloud.com/sock v0.3.5
+	code.hybscloud.com/sock v0.3.6
 	code.hybscloud.com/tempo v0.1.2
-	code.hybscloud.com/urex v0.2.7
-	code.hybscloud.com/uring v0.1.3
-	code.hybscloud.com/zh3 v0.1.0
-	code.hybscloud.com/zqic v0.1.1
+	code.hybscloud.com/urex v0.2.9
+	code.hybscloud.com/uring v0.1.4
+	code.hybscloud.com/zh3 v0.1.1
+	code.hybscloud.com/zqic v0.1.2
 )
 
 require (
