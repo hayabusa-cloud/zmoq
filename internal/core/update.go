@@ -301,6 +301,10 @@ func (r *request) applyUpdate(m wire.Message) {
 		case err != nil:
 			r.rejectUpdate(10)
 			return
+		case !r.canTimeSubgroups(next.SubgroupTimeout):
+			// The position callback can open subgroups under the old settings.
+			r.rejectUpdate(9) // EXCESSIVE_LOAD
+			return
 		}
 	}
 	ok := wire.Params{Priority: 128}

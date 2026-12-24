@@ -94,7 +94,7 @@ GOWORK=off go test -count=1 -run '^TestPoolAfterFlaggedReset$' ./relay
 | [Reset codes and payload results when a publication aborts](delivery.md#finish-or-reset) | `TestPublicationAbort` |
 | [Deadlines on open subgroups and partially sent objects](delivery.md#apply-the-change) | `TestActiveTimeoutUpdate`, `TestUpdateDuringPartialObject` |
 | [FIN timestamps, retries and timer credit](relay.md#forward-objects-yourself) | `TestObservedFIN`, `TestFinishAtZero`, `TestEmptySubgroupTimeout` |
-| [Timer capacity and retry](delivery.md#who-retries) | `TestSubgroupTimerCapacity`, `TestSubgroupTimerWake` |
+| [Timer capacity and retry](delivery.md#who-retries) | `TestSubgroupTimerCapacity`, `TestTimerCapacityAfterPosition`, `TestSubgroupTimerWake` |
 | [Original first object when forwarding a suffix](delivery.md#receive-one-object) | `TestFirstObject` |
 | [Timeout overrides on an individual datagram](relay.md#forward-objects-yourself) | `TestDatagramTimeoutOverrides` |
 

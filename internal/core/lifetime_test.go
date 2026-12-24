@@ -257,6 +257,62 @@ func TestSubgroupTimerCapacity(t *testing.T) {
 	}
 }
 
+func TestTimerCapacityAfterPosition(t *testing.T) {
+	var p zmoq.Publication
+	var lookups int
+	e, l, _ := engineWithLimits(t, true, zmoq.Handler{
+		OnSubscribe: func(o zmoq.Offer, _ zmoq.Track) {
+			var err error
+			p, err = o.AcceptInfo(zmoq.Info{Properties: string(wire.Append([]byte{6}, 60000))})
+			if err != nil {
+				t.Fatal(err)
+			}
+		},
+		UpdatePosition: func(pub zmoq.Publication, _ zmoq.Filter) (zmoq.Location, bool, error) {
+			lookups++
+			if lookups == 1 {
+				return zmoq.Location{}, false, iox.ErrWouldBlock
+			}
+			// The old settings allow a reservation without a timer.
+			if _, err := pub.OpenSubgroup(zmoq.Group{ID: 2}); err != nil {
+				t.Fatal(err)
+			}
+			return zmoq.Location{}, false, nil
+		},
+		OnChange: func(zmoq.Publication, zmoq.Options) { t.Error("committed over capacity") },
+	}, zmoq.Limits{Subgroups: 1})
+	now := time.Now()
+	e.Remote(8, false)
+	e.Input(8, wire.AppendSubscribe(nil, 0, track, wire.Params{Priority: 128}))
+	e.Step(now)
+	e.Step(now)
+	// The first FIN retains the only timer after the sender retires.
+	g, err := p.OpenSubgroup(group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.FinishAt(now); err != nil {
+		t.Fatal(err)
+	}
+	e.Step(now)
+	e.Step(now)
+	l.data = nil
+	e.Input(8, timeoutUpdate(2, 1000, 60000))
+	if err := p.ResumeUpdate(); err != nil {
+		t.Fatal(err)
+	}
+	if o := p.Options(); lookups != 2 || o.ObjectTimeout != 0 || o.SubgroupTimeout != 0 {
+		t.Fatal("partial update", lookups, o)
+	}
+	for range 5 {
+		e.Step(now)
+	}
+	want := append(wire.AppendFailure(wire.Failure{Code: 9}), wire.AppendResult(nil, wire.PublishDone, 8, 1, "")...)
+	if !bytes.Equal(l.data, want) {
+		t.Fatalf("got %x, want %x", l.data, want)
+	}
+}
+
 func TestSubgroupTimerWake(t *testing.T) {
 	var p zmoq.Publication
 	var hints int
