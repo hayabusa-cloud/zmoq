@@ -5,6 +5,7 @@
 package core_test
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -102,6 +103,54 @@ func BenchmarkSendWithWaits(b *testing.B) {
 		b.Fatal(completed, b.N)
 	}
 	b.ReportMetric(float64(checks)/float64(b.N), "blocked-checks/op")
+}
+
+func BenchmarkSubgroup(b *testing.B) {
+	const slots = 64
+	for _, siblings := range []int{0, 4, slots - 1} {
+		b.Run(strconv.Itoa(siblings), func(b *testing.B) {
+			e, l, p := subscribe(b, zmoq.Handler{}, wire.Params{}, zmoq.Info{}, zmoq.Limits{Subgroups: slots})
+			for id := range siblings {
+				if _, err := p.OpenSubgroup(zmoq.Group{ID: uint64(id)}); err != nil {
+					b.Fatal(err)
+				}
+			}
+			data := make([]byte, 48)
+			l.data = make([]byte, 0, 64)
+			completed := 0
+			done := func(n int, err error) {
+				if n != len(data) || err != nil {
+					b.Fatal(n, err)
+				}
+				completed++
+			}
+			next := group
+			next.ID = slots
+			now := time.Now()
+			b.ReportAllocs()
+			b.SetBytes(int64(len(data)))
+			for b.Loop() {
+				l.data = l.data[:0]
+				g, err := p.OpenSubgroup(next)
+				if err != nil {
+					b.Fatal(err)
+				}
+				next.ID++
+				if err := g.Send(0, data, done); err != nil {
+					b.Fatal(err)
+				}
+				if err := g.Finish(); err != nil {
+					b.Fatal(err)
+				}
+				e.Step(now) // Header
+				e.Step(now) // Payload
+				e.Step(now) // FIN
+			}
+			if completed != b.N {
+				b.Fatal(completed, b.N)
+			}
+		})
+	}
 }
 
 func BenchmarkIdle(b *testing.B) {

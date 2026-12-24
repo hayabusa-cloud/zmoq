@@ -81,18 +81,25 @@ func (fin RelayFIN) Open(p Publication, g Group) (Subgroup, error) {
 		return Subgroup{}, ErrClosed
 	}
 	e := p.r.e
-	var free *sender
-	var slot int
+	// Keep the first free slot, but check every sender of this publication
+	// for a duplicate key. Fills count toward active without owning a key.
+	slot, remaining := -1, p.r.active
 	for i := range e.senders {
 		a := &e.senders[i]
 		if !a.used {
-			if free == nil {
-				free = a
+			if slot < 0 {
 				slot = i
+			}
+			if remaining == 0 {
+				break
 			}
 			continue
 		}
-		if !a.fetch && a.req == p.r && a.group.ID == g.ID && a.group.Subgroup == g.Subgroup {
+		if a.req != p.r {
+			continue
+		}
+		remaining--
+		if a.group.ID == g.ID && a.group.Subgroup == g.Subgroup && !a.fetch {
 			// After the result, a canceled or filtered sender still holds
 			// this key until retirement. Capacity signals its release.
 			if a.result == nil && (a.cause == ErrCanceled || a.cause == ErrFiltered) {
@@ -106,10 +113,11 @@ func (fin RelayFIN) Open(p Publication, g Group) (Subgroup, error) {
 	if !fin.At.IsZero() {
 		timer = finTimer{ms: fin.requested, fixed: true}
 	}
-	if free == nil || timer.ms != 0 && e.timed == cap(e.receipts) {
+	if slot < 0 || timer.ms != 0 && e.timed == cap(e.receipts) {
 		e.waitSend = true
 		return Subgroup{}, iox.ErrWouldBlock
 	}
+	free := &e.senders[slot]
 	*free = sender{stream: stream{e: e, req: p.r, slot: slot}, gen: free.gen + 1, used: true, group: g}
 	free.send = free
 	free.setTimer(timer)

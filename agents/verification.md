@@ -87,6 +87,7 @@ GOWORK=off go test -count=1 -run '^TestPoolAfterFlaggedReset$' ./relay
 | [Location bounds, group order and notification retries](delivery.md#apply-the-change) | `TestNotifyLocationFilter`, `TestNotifyCapacity` |
 | [Resumption at each accepted prefix](delivery.md#send-one-object) | `TestResumeEveryCut` |
 | [Empty objects and end markers before FIN](delivery.md#finish-or-reset) | `TestLiveEndMarker` |
+| [Reopening a subgroup after reset when publications share the same IDs](delivery.md#finish-or-reset) | `TestSubgroupKeyOwnership`, `TestPriorityAndCapacity` |
 | [Progress on other streams and expiry after slot reuse](delivery.md#who-retries) | `TestSendWait`, `TestSendTimerReuse` |
 | [Property encoding at the first admission](relay.md#recognize-a-complete-replay) | `TestRelayPropertyReservation` |
 | [Accepted bytes when permission changes during a write](status.md#check-the-result) | `TestRevoke`, `TestWrittenBeforeRecheck`, `TestRecheckBeforeWritten` |

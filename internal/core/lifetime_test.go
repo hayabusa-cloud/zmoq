@@ -586,6 +586,62 @@ func TestExpiredFillPrefix(t *testing.T) {
 	}
 }
 
+func TestSubgroupKeyOwnership(t *testing.T) {
+	var pubs []zmoq.Publication
+	var hints int
+	e, _, _ := engineWithLimits(t, true, zmoq.Handler{
+		OnSubscribe: func(o zmoq.Offer, _ zmoq.Track) {
+			p, err := o.Accept()
+			if err != nil {
+				t.Fatal(err)
+			}
+			pubs = append(pubs, p)
+		},
+		OnCapacity: func(zmoq.Session) { hints++ },
+	}, zmoq.Limits{Subgroups: 3})
+	now := time.Now()
+	for i := range uint64(2) {
+		e.Remote(4*i, false)
+		e.Input(4*i, wire.AppendSubscribe(nil, 2*i, track, wire.Params{Priority: 128}))
+		e.Step(now)
+		e.Step(now)
+	}
+	if len(pubs) != 2 {
+		t.Fatal("publications", len(pubs))
+	}
+	// The first publication can use the same key. Leave a free slot
+	// between it and the second publication's matching sender.
+	if _, err := pubs[0].OpenSubgroup(group); err != nil {
+		t.Fatal(err)
+	}
+	p := pubs[1]
+	gap, err := p.OpenSubgroup(zmoq.Group{ID: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := p.OpenSubgroup(group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gap.Reset(); err != nil {
+		t.Fatal(err)
+	}
+	e.Step(now)
+	if _, err := p.OpenSubgroup(group); err != zmoq.ErrState {
+		t.Fatal("duplicate key", err)
+	}
+	if err := g.Reset(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.OpenSubgroup(group); err != iox.ErrWouldBlock {
+		t.Fatal("key still retiring", err)
+	}
+	e.Step(now)
+	if _, err := p.OpenSubgroup(group); err != nil || hints != 1 {
+		t.Fatal("reopen", err, hints)
+	}
+}
+
 func TestPriorityAndCapacity(t *testing.T) {
 	hints := 0
 	e, l, p, a := publisher(t, zmoq.Handler{OnCapacity: func(zmoq.Session) { hints++ }}, wire.Params{})

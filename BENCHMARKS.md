@@ -22,6 +22,7 @@ Keep the raw samples. Compare distributions of time per operation, bytes allocat
 | `Send/direct` | Submit a 48-byte object on an open subgroup and accept its header and payload. |
 | `Send/short` | Repeat with a 24-byte encoded allowance, one writable wake and a suffix retry. |
 | `SendWithWaits` | Send 48 bytes while 63 sibling streams lack write credit. The `blocked-checks/op` metric counts permission checks on those siblings during each successful send. |
+| `Subgroup/0`, `Subgroup/4`, `Subgroup/63` | Open a subgroup, send one 48-byte object and finish the stream. The suffix counts sibling subgroups already reserved in a pool of 64 slots. |
 | `Idle` | Visit an established session with no outstanding work. |
 | `IdleWithBlockedRequests` | Visit a session with 64 subscription requests waiting for writable streams. No credit or deadline arrives during the measured turns. |
 
