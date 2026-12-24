@@ -181,9 +181,13 @@ func TestLiveEndMarker(t *testing.T) {
 
 func TestPublicationAbort(t *testing.T) {
 	for _, tc := range []struct{ code, reset uint64 }{{9, 1}, {5, 5}, {0x12, 0x12}} {
-		for _, pending := range []bool{false, true} {
-			e, l, p, g := publisher(t, zmoq.Handler{}, wire.Params{})
-			l.async = pending
+		for _, phase := range []string{"settled", "pending", "FIN submitted"} {
+			var params wire.Params
+			if phase == "FIN submitted" {
+				params.SubgroupTimeout = 60000
+			}
+			e, l, p, g := publisher(t, zmoq.Handler{}, params)
+			l.async = phase == "pending"
 			var calls, accepted int
 			var result error
 			if err := g.Send(0, payload, func(n int, err error) {
@@ -195,11 +199,19 @@ func TestPublicationAbort(t *testing.T) {
 			now := time.Now()
 			e.Step(now)
 			e.Step(now)
+			if phase == "FIN submitted" {
+				if err := g.FinishAt(now); err != nil {
+					t.Fatal(err)
+				}
+				if _, due, _ := e.Step(now); !due.Equal(now.Add(time.Minute)) {
+					t.Fatal("missing FIN deadline", due)
+				}
+			}
 			if err := p.Abort(tc.code, "limit"); err != nil {
 				t.Fatal(err)
 			}
 			e.Step(now)
-			if pending {
+			if l.async {
 				if calls != 0 || !bytes.Equal(l.pending, payload) {
 					t.Fatalf("premature settlement: %d calls, loan %x", calls, l.pending)
 				}
@@ -212,8 +224,9 @@ func TestPublicationAbort(t *testing.T) {
 			} else if result != nil || accepted != len(payload) {
 				t.Fatalf("completed result %d, %v", accepted, result)
 			}
+			e.Step(now.Add(time.Minute))
 			if calls != 1 || l.resets != 1 || l.code != tc.reset {
-				t.Fatalf("code %d, pending %t: %d results, %d resets with code %d", tc.code, pending, calls, l.resets, l.code)
+				t.Fatalf("abort %d, %s: %d results, %d resets with code %d", tc.code, phase, calls, l.resets, l.code)
 			}
 		}
 	}

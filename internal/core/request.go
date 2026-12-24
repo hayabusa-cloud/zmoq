@@ -371,6 +371,9 @@ func (p Publication) Cancel() error {
 func (p Publication) Finish() error { return p.end(2, "", false) }
 
 // Abort cancels pending fills, interrupts open streams and queues PUBLISH_DONE.
+// Subgroup resets preserve TOO_FAR_BEHIND (0x5) and MALFORMED_TRACK (0x12),
+// including while a timed FIN awaits acknowledgment. Other publication codes
+// map to CANCELLED (0x1).
 // An admitted fill reset first finishes its identifying header.
 func (p Publication) Abort(code uint64, reason string) error { return p.end(code, reason, true) }
 
@@ -437,19 +440,33 @@ func (r *request) cancel(err error) {
 	r.e.wake()
 }
 
-func (r *request) interrupt(err error) {
-	r.discardFill()
+// Only a local publication abort supplies a specific reset code.
+func (r *request) resetReceipts(err error) {
+	code, ok := err.(publicationReset)
+	if !ok {
+		code = 1
+	}
 	e := r.e
 	live := e.receipts[:0]
 	for _, v := range e.receipts {
 		if v.owner == r.key() {
-			e.link.Reset(v.id, 1)
+			e.link.Reset(v.id, uint64(code))
 			e.releaseTimer()
 		} else {
 			live = append(live, v)
 		}
 	}
 	e.receipts = live
+}
+
+func (r *request) interrupt(err error) {
+	r.discardFill()
+	if len(r.e.receipts) != 0 && r.livePublisher() {
+		r.resetReceipts(err)
+	}
+	if r.active == 0 {
+		return
+	}
 	for i := range r.e.senders {
 		s := &r.e.senders[i]
 		if s.used && s.req == r && s.cause == nil {
