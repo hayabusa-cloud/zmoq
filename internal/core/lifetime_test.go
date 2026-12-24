@@ -102,6 +102,45 @@ func TestActiveTimeoutUpdate(t *testing.T) {
 	}
 }
 
+func TestFinishAtZero(t *testing.T) {
+	e, l, _, g := publisher(t, zmoq.Handler{}, wire.Params{SubgroupTimeout: 60000})
+	now := time.Now()
+	l.cap = 7 // Header and one payload byte.
+	var calls int
+	if err := g.Send(0, payload, func(n int, err error) {
+		calls++
+		if n != len(payload) || err != nil {
+			t.Error(n, err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.Step(now)
+	e.Step(now)
+	if len(l.data) != l.cap || l.data[6] != payload[0] {
+		t.Fatal("expected a short write", l.data)
+	}
+	if err := g.ObserveFIN(now); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.FinishAt(time.Time{}); err != zmoq.ErrState {
+		t.Fatal("missing FIN time", err)
+	}
+	if ready, due, _ := e.Step(now); ready || !due.Equal(now.Add(time.Minute)) || calls != 0 || l.resets != 0 {
+		t.Fatal("changed pending send", ready, due, calls, l.resets)
+	}
+	if err := g.FinishAt(now); err != nil {
+		t.Fatal(err)
+	}
+	l.cap = 64
+	e.Writable(7)
+	e.Step(now)
+	e.Step(now)
+	if calls != 1 || !bytes.Equal(l.data[6:], payload) {
+		t.Fatal("resumed payload", calls, l.data)
+	}
+}
+
 func TestEmptySubgroupTimeout(t *testing.T) {
 	info := zmoq.Info{Properties: string(wire.Append([]byte{6}, 60000))}
 	hints := 0
@@ -122,6 +161,9 @@ func TestEmptySubgroupTimeout(t *testing.T) {
 	next, err := p.OpenSubgroup(zmoq.Group{ID: 2})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := next.FinishAt(time.Time{}); err != zmoq.ErrState {
+		t.Fatal("missing FIN time must not wait for timer credit", err)
 	}
 	fin := due.Add(-time.Second)
 	if err := next.FinishAt(fin); err != iox.ErrWouldBlock {

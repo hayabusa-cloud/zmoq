@@ -144,7 +144,7 @@ Record the time on entry to `OnObject`. For a split header, `d.Subscription().He
 | --- | --- | --- |
 | `Info.MaxCacheDuration()` | First header byte | Start forwarding in time. A present zero forbids a later start. An accepted stream prefix alone leaves the deadline active. |
 | `ObjectTimeout` | Last header byte | Hand off the entire object in time. |
-| `SubgroupTimeout` | First upstream FIN | Call `ObserveFIN` as soon as you have both the FIN time and an admitted send. Pass the same time to `FinishAt` after the last admission. |
+| `SubgroupTimeout` | First upstream FIN | Call `ObserveFIN` as soon as you have both the FIN time and an admitted send. Pass the same time to `FinishAt` after the last admission. Both calls reject a zero time with `zmoq.ErrState`. |
 
 - **Live stream.** Use `Subgroup.ForwardFrom` with both times. If `HeaderStart()` is zero, use `Subgroup.Forward` with the completion time. Keep the payload until its [result](delivery.md#send-one-object), even after a timeout.
 - **History.** Pass the first fragment time to `FetchWriter.Forward` or `ForwardMarker`. If `HeaderStart()` is zero, use the callback time.

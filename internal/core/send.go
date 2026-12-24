@@ -321,11 +321,15 @@ func (g Subgroup) ObserveFIN(received time.Time) error {
 }
 
 // FinishAt preserves the instant when a relay learned of the upstream FIN.
+// A zero time returns ErrState and leaves the subgroup open.
 // An empty subgroup can need timer credit for the track default. On
 // iox.ErrWouldBlock, retry with the same instant after OnCapacity.
 func (g Subgroup) FinishAt(received time.Time) error {
 	if !g.valid() {
 		return ErrClosed
+	}
+	if received.IsZero() {
+		return ErrState
 	}
 	a := g.s
 	if !a.started && !a.fetch && a.req.timeouts.Subgroup != 0 {
