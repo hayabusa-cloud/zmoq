@@ -12,7 +12,7 @@ GOWORK=off go test -count=1 ./internal/wire ./internal/core ./relay
 
 ## Linux bindings and broker
 
-Use Linux 6.18+ with UDP loopback and `io_uring` enabled. Set `ZMOQ_REQUIRE_URING=1` to fail if the live transport tests cannot run.
+Use [Linux 6.18+ (amd64 or arm64)](../README.md#platform-support) with UDP loopback and `io_uring` enabled. Set `ZMOQ_REQUIRE_URING=1` to fail if the live transport tests cannot run.
 
 ```sh
 export GOWORK=off ZMOQ_REQUIRE_URING=1

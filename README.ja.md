@@ -34,7 +34,7 @@ go get code.hybscloud.com/zmoq
 
 [ループバックのサンプル](examples/loopback/main_linux.go)では、配信側から購読側にステータス更新を 1 件送信します。実行時に一時的な TLS 証明書を生成し、同じプロセス内で双方が 1 つの UDP ソケットを共有します。
 
-`io_uring` を有効にした Linux 6.18 以降で、`zmoq` リポジトリのルートから次のコマンドを実行します。
+このサンプルには、`io_uring` を有効にした [amd64 または arm64 上の Linux 6.18 以降](#対応環境)が必要です。`zmoq` リポジトリのルートから次のコマンドを実行します。
 
 ```sh
 GOWORK=off go run ./examples/loopback
@@ -158,7 +158,9 @@ return rt.Run(ctx)
 
 ## 対応環境
 
-プロトコルのコアと[中継機能](relay)は、プラットフォームに依存しない Go コードです。ネイティブ QUIC と WebTransport の両バインディングは、サブグループストリームとベストエフォート型のデータグラムに対応しています。どちらも amd64、arm64、loong64、riscv64 のいずれかで `io_uring` を有効にした Linux 6.18 以降が必要です。
+プロトコルのコアと[中継機能](relay)は、プラットフォームに依存しない Go パッケージです。ネイティブ QUIC と WebTransport のバインディングには、amd64 または arm64 上で `io_uring` を有効にした Linux 6.18 以降が必要です。arm64 のデフォルトビルドには FEAT_LSE2 が必要です。
+
+どちらのバインディングも、サブグループストリームとベストエフォート型のデータグラムに対応しています。
 
 - ネイティブ QUIC は TLS 1.3 を使用し、ALPN に `moqt-23` を指定します。ストリームのみを使うトラックでも、両端で QUIC DATAGRAM の使用に合意する必要があります。導入前に、接続先との間で[要求を双方向に更新できることを確認してください](agents/verification.md#native-interoperability)。
 - 実験的な [WebTransport バインディング](webtransport)は、[zh3](https://pkg.go.dev/code.hybscloud.com/zh3) を介して WebTransport ドラフト 17 上で `moqt-23` をネゴシエートします。FIN 後のサブグループタイムアウトが必要な購読は拒否します。

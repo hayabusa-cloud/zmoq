@@ -2,7 +2,7 @@
 // Use of this source code is governed by a MIT-style
 // license that can be found in the LICENSE file.
 
-//go:build linux && !android && (amd64 || arm64 || riscv64 || loong64)
+//go:build linux && !android && (amd64 || arm64)
 
 // Package native binds zmoq to zqic and the urex runtime on Linux.
 // Both peers must negotiate QUIC DATAGRAM, including for stream-only tracks.

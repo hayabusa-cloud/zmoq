@@ -34,7 +34,7 @@ go get code.hybscloud.com/zmoq
 
 Dans l’[exemple en boucle locale](examples/loopback/main_linux.go), un diffuseur envoie une mise à jour d’état à un abonné. L’exemple génère un certificat TLS temporaire et exécute les deux pairs dans un même processus, avec un seul socket UDP.
 
-Sous Linux 6.18 ou une version ultérieure avec `io_uring` activé, lancez l’exemple depuis la racine du dépôt `zmoq`.
+L’exemple nécessite [Linux 6.18 ou une version ultérieure sur amd64 ou arm64](#plateformes-prises-en-charge) avec `io_uring` activé. Lancez-le depuis la racine du dépôt `zmoq`.
 
 ```sh
 GOWORK=off go run ./examples/loopback
@@ -158,7 +158,9 @@ Dès que `BindFD` réussit, l’environnement d’exécution prend en charge le 
 
 ## Plateformes prises en charge
 
-Le cœur du protocole et le [relais](relay) sont écrits en Go portable. Les modules QUIC natif et WebTransport prennent tous deux en charge les flux de sous-groupes et les datagrammes sans garantie de livraison. Ils nécessitent Linux 6.18 ou une version ultérieure avec `io_uring` activé sur amd64, arm64, loong64 ou riscv64.
+Le cœur du protocole et le [relais](relay) sont des paquets Go portables. Les modules QUIC natif et WebTransport nécessitent Linux 6.18 ou une version ultérieure sur amd64 ou arm64 avec `io_uring` activé. Sur arm64, les binaires compilés avec les options par défaut nécessitent FEAT_LSE2.
+
+Les deux modules prennent en charge les flux de sous-groupes et les datagrammes sans garantie de livraison.
 
 - QUIC natif utilise TLS 1.3 avec l’identifiant ALPN `moqt-23`. Les deux pairs doivent négocier QUIC DATAGRAM, même pour les pistes qui utilisent uniquement des flux. Avant le déploiement, [vérifiez les mises à jour des requêtes dans les deux sens](agents/verification.md#native-interoperability) avec le pair distant.
 - Le [module WebTransport expérimental](webtransport) négocie `moqt-23` via [zh3](https://pkg.go.dev/code.hybscloud.com/zh3) sur la version 17 du projet de spécification WebTransport. Il refuse les abonnements qui imposent un délai de livraison du sous-groupe après FIN.

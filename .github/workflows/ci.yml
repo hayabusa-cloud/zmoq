@@ -79,12 +79,20 @@ jobs:
           go mod verify
           git diff --exit-code -- go.mod go.sum
       - name: Vet native packages
-        run: go vet ./...
-      - name: Cross-compile the other Linux targets
+        run: |
+          go list ./native ./webtransport ./cmd/zmoqd
+          go vet ./...
+      - name: Cross-compile portable packages
         if: matrix.target.arch == 'amd64' && matrix.go-version == '1.27.x'
         run: |
           for arch in riscv64 loong64; do
             echo "Building linux/$arch"
+            # The current uring release calls an unsupported barrier on these targets.
+            deps=$(GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go list -deps -test ./...)
+            if grep -Fxq code.hybscloud.com/uring <<< "$deps"; then
+              echo "Unexpected uring dependency on linux/$arch" >&2
+              exit 1
+            fi
             GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build ./...
             GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go test -timeout=120s -c -o /dev/null ./...
           done

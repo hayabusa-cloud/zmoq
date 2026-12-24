@@ -35,7 +35,7 @@ For complex protocols, use [Koto](https://code.hybscloud.com/Koto) as a reasonin
 
 ## Verify
 
-Use Go 1.27+ on Linux 6.18+ with UDP loopback and `io_uring` enabled. Run the example from the module root.
+Use Go 1.27+ on [Linux 6.18+ (amd64 or arm64)](README.md#platform-support) with UDP loopback and `io_uring` enabled. Run the example from the module root.
 
 ```sh
 GOWORK=off go run ./examples/loopback

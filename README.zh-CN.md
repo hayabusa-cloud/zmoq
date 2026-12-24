@@ -34,7 +34,7 @@ go get code.hybscloud.com/zmoq
 
 [回环示例](examples/loopback/main_linux.go)演示了发布方向订阅方发送一次状态更新的过程。示例会生成临时 TLS 证书，双方在同一个进程中运行，共用一个 UDP 套接字。
 
-在已启用 `io_uring` 的 Linux 6.18 或更高版本上，从 `zmoq` 仓库根目录运行示例。
+示例需要[在 amd64 或 arm64 上运行 Linux 6.18 或更高版本](#平台支持)，并启用 `io_uring`。请在 `zmoq` 仓库根目录下运行示例。
 
 ```sh
 GOWORK=off go run ./examples/loopback
@@ -158,7 +158,9 @@ return rt.Run(ctx)
 
 ## 平台支持
 
-协议核心和[中继](relay)均采用可移植的 Go 代码实现。原生 QUIC 和 WebTransport 两种绑定均支持子组流和尽力而为的数据报传输。两者都需要启用 `io_uring` 的 Linux 6.18 或更高版本，支持 amd64、arm64、loong64 和 riscv64 架构。
+协议核心和[中继](relay)都是可移植的 Go 包。原生 QUIC 和 WebTransport 绑定要求使用 amd64 或 arm64 架构，运行 Linux 6.18 或更高版本并启用 `io_uring`。默认的 arm64 构建要求处理器支持 FEAT_LSE2。
+
+两种绑定均支持子组流和尽力而为的数据报传输。
 
 - 原生 QUIC 使用 TLS 1.3，ALPN 为 `moqt-23`。即使轨道只使用流，双方也必须协商启用 QUIC DATAGRAM。部署前，请与对端[验证双向请求更新](agents/verification.md#native-interoperability)。
 - 实验性的 [WebTransport 绑定](webtransport)通过 [zh3](https://pkg.go.dev/code.hybscloud.com/zh3) 在 WebTransport 第 17 版草案上协商 `moqt-23`。如果订阅要求在 FIN 之后执行子组超时限制，该绑定会拒绝订阅。

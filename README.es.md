@@ -34,7 +34,7 @@ go get code.hybscloud.com/zmoq
 
 En el [ejemplo local](examples/loopback/main_linux.go), un publicador envía una actualización de estado a un suscriptor. El ejemplo genera un certificado TLS temporal y ejecuta ambos extremos en un mismo proceso con un único socket UDP.
 
-Para probarlo en Linux 6.18 o posterior con `io_uring` habilitado, ejecuta el siguiente comando desde la raíz del repositorio de `zmoq`.
+El ejemplo requiere [Linux 6.18 o posterior en amd64 o arm64](#plataformas-compatibles) con `io_uring` habilitado. Ejecútalo desde la raíz del repositorio de `zmoq`.
 
 ```sh
 GOWORK=off go run ./examples/loopback
@@ -158,7 +158,9 @@ Cuando `BindFD` se completa con éxito, el entorno de ejecución se hace cargo d
 
 ## Plataformas compatibles
 
-El núcleo del protocolo y el [retransmisor](relay) están escritos en Go y son portátiles. Tanto la integración con QUIC nativo como la de WebTransport admiten flujos de subgrupo y datagramas sin garantía de entrega. Ambas requieren Linux 6.18 o posterior con `io_uring` habilitado en amd64, arm64, loong64 o riscv64.
+El núcleo del protocolo y el [retransmisor](relay) son paquetes portátiles de Go. Las integraciones con QUIC nativo y WebTransport requieren Linux 6.18 o posterior en amd64 o arm64 con `io_uring` habilitado. La compilación predeterminada para arm64 requiere FEAT_LSE2.
+
+Ambas integraciones admiten flujos de subgrupo y datagramas sin garantía de entrega.
 
 - QUIC nativo utiliza TLS 1.3 con ALPN `moqt-23`. Ambos extremos deben negociar QUIC DATAGRAM, incluso si las pistas solo usan flujos. Antes del despliegue, [verifica las actualizaciones de solicitudes en ambos sentidos](agents/verification.md#native-interoperability) con el otro extremo.
 - La [integración experimental con WebTransport](webtransport) negocia `moqt-23` sobre el borrador 17 de WebTransport mediante [zh3](https://pkg.go.dev/code.hybscloud.com/zh3). Rechaza las suscripciones que requieren un plazo de entrega para el subgrupo tras FIN.

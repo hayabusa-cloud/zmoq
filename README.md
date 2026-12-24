@@ -34,7 +34,7 @@ go get code.hybscloud.com/zmoq
 
 The [loopback example](examples/loopback/main_linux.go) sends one status update from a publisher to a subscriber. It creates a temporary TLS certificate and runs both peers in one process on a single UDP socket.
 
-On Linux 6.18 or later with `io_uring` enabled, run the example from the root of the `zmoq` repository.
+The example requires [Linux 6.18 or later on amd64 or arm64](#platform-support) with `io_uring` enabled. Run it from the root of the `zmoq` repository.
 
 ```sh
 GOWORK=off go run ./examples/loopback
@@ -158,7 +158,9 @@ Once `BindFD` succeeds, the runtime owns the socket. Call `Prepare` once per con
 
 ## Platform support
 
-The protocol core and [relay](relay) are written in portable Go. The native QUIC and WebTransport bindings both support subgroup streams and best-effort datagrams. They require Linux 6.18 or later with `io_uring` enabled on amd64, arm64, loong64, or riscv64.
+The protocol core and [relay](relay) are portable Go packages. The native QUIC and WebTransport bindings require Linux 6.18 or later on amd64 or arm64 with `io_uring` enabled. Default arm64 builds require FEAT_LSE2.
+
+Both bindings support subgroup streams and best-effort datagrams.
 
 - Native QUIC uses TLS 1.3 with ALPN `moqt-23`. Both peers must negotiate QUIC DATAGRAM, even for stream-only tracks. Before deployment, [verify request updates in both directions](agents/verification.md#native-interoperability) with your peer.
 - The experimental [WebTransport binding](webtransport) negotiates `moqt-23` over WebTransport draft 17 via [zh3](https://pkg.go.dev/code.hybscloud.com/zh3). It declines subscriptions that require a subgroup timeout after FIN.
