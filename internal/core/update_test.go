@@ -1001,6 +1001,110 @@ func TestRejectedLiveUpdate(t *testing.T) {
 	}
 }
 
+func TestRejectedPublisherUpdate(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		streams    uint64
+		dataFirst  bool
+		finPending bool
+		missingEnd bool
+	}{
+		{name: "PUBLISH_DONE first", streams: 1},
+		{name: "subgroup FIN first", streams: 1, dataFirst: true},
+		{name: "local FIN pending", finPending: true},
+		{name: "missing PUBLISH_DONE", missingEnd: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var sub zmoq.Subscription
+			var decisions, ends int
+			var outcome error
+			h := zmoq.Handler{
+				Authorize: func(zmoq.Session, zmoq.Track, []zmoq.Token) bool {
+					decisions++
+					return decisions == 1
+				},
+				OnPublish: func(o zmoq.Offer, _ zmoq.Track, _ zmoq.Info) {
+					var err error
+					sub, err = o.AcceptPublish()
+					if err != nil {
+						t.Fatal(err)
+					}
+				},
+				OnDone:  func(_ zmoq.Subscription, err error) { ends++; outcome = err },
+				OnClose: func(_ zmoq.Session, err error) { t.Fatal("session closed", err) },
+			}
+			l := &controlLoan{}
+			l.uni = 3
+			e, err := core.New(core.Opening{Server: true, WebTransport: true}, zmoq.Config{Handler: h, Limits: testLimits}, l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			e.Step(now)
+			e.Written(3, len(l.pending), nil)
+			e.Remote(2, true)
+			e.Input(2, wire.AppendSetup(nil, "", ""))
+			e.Remote(0, false)
+			e.Input(0, wire.AppendMessage(nil, wire.Publish, wire.Message{Track: track, Alias: 7, Params: wire.Params{Priority: 128}}))
+			e.Step(now)
+			e.Step(now)
+			e.Written(0, len(l.pending), nil) // PUBLISH_OK
+			if tc.streams != 0 {
+				e.Remote(6, true)
+				e.Input(6, []byte{0x50, 7, 1, 128, 0, 1, 'a'})
+			}
+			e.Input(0, priorityUpdate(2))
+			e.Step(now)
+			if !bytes.Equal(l.pending, wire.AppendFailure(wire.Failure{Code: 1})) || sub.Pause() != zmoq.ErrState {
+				t.Fatalf("expected rejection and closed update admission, got %x", l.pending)
+			}
+			e.Written(0, len(l.pending), nil)
+			e.Step(now) // Submit our FIN.
+			if tc.finPending {
+				// The rejection has been sent. No reply can follow our FIN.
+				e.Input(0, priorityUpdate(4))
+				if decisions != 2 {
+					t.Fatal("dispatched another update after rejection", decisions)
+				}
+			} else {
+				e.Written(0, 0, nil)
+			}
+			if tc.dataFirst {
+				e.End(6, nil)
+			}
+			ready, due, _ := e.Step(now)
+			if ready || due.IsZero() || ends != 0 {
+				t.Fatal("expected a bounded wait for PUBLISH_DONE", ready, due, ends)
+			}
+			if tc.missingEnd {
+				e.Step(due)
+				if ends != 1 || outcome != zmoq.ErrTimeout {
+					t.Fatal(ends, outcome)
+				}
+				return
+			}
+			e.Input(0, wire.AppendResult(nil, wire.PublishDone, 8, tc.streams, ""))
+			e.End(0, nil)
+			e.Step(now)
+			if tc.finPending || tc.streams != 0 && !tc.dataFirst {
+				if ends != 0 {
+					t.Fatal("retired before FIN", outcome)
+				}
+				if tc.finPending {
+					e.Written(0, 0, nil)
+				} else {
+					e.End(6, nil)
+				}
+				e.Step(now)
+			}
+			if ends != 1 || sub.Cancel() != zmoq.ErrClosed {
+				t.Fatal("terminal callbacks", ends)
+			}
+			checkFailure(t, outcome, "publication", 8)
+		})
+	}
+}
+
 func TestUpdateResponseFIN(t *testing.T) {
 	for _, tc := range []struct {
 		name                string

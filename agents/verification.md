@@ -70,6 +70,7 @@ GOWORK=off go test -count=1 -run '^TestPoolAfterFlaggedReset$' ./relay
 | [Prefix changes, stale removals and cancellation](README.md#follow-a-prefix) | `TestPrefixUpdateAndStaleWithdrawal`, `TestCancelDuringPrefixUpdate` |
 | [Partial writes, error ordering, deadlines and slot reuse](delivery.md#who-retries) | `TestRequestWait`, `TestUpdateFailureOrder`, `TestRequestDeadlineDuringLoan`, `TestCancelDuringRequestLoan` |
 | [Crossed updates and cancellation during a deferred update](delivery.md#change-a-subscription) | `TestUpdateBehindPublishOK`, `TestCancelDuringDeferredUpdate` |
+| [Publisher update rejection, late subgroup FIN and drain timeout](delivery.md#change-a-subscription) | `TestRejectedPublisherUpdate` |
 | [Missing decisions and explicit rejection](delivery.md#change-a-subscription) | `TestUpdateResponseFIN`, `TestWatchUpdateDecision`, `TestRejectedLiveUpdate`, `TestRejectedFetchUpdate` |
 | [Which peer can change range filters](delivery.md#change-a-subscription) | `TestPublisherRangeFilters`, `TestSubscriberRangeFilterOnPublish` |
 | [Position lookup, reply credit, timeout and cancellation](delivery.md#resolve-the-position) | `TestUpdatePositionWait` |

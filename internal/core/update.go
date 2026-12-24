@@ -177,9 +177,19 @@ func (r *request) rejectUpdate(code uint64) {
 	}
 	live := r.livePublisher()
 	r.replyUpdate(wire.AppendResult(r.updateReply[:0], wire.RequestError, code, 0, ""), !live)
-	if live {
+	switch {
+	case live:
 		r.endPublication(8, "", true)
-	} else {
+	case r.subscriber():
+		// Our FIN ends replies. Only the publisher can send PUBLISH_DONE,
+		// which may already have arrived while the update was deferred.
+		if r.outcome == nil {
+			r.outcome = ErrDenied
+		}
+		if r.deadline.IsZero() {
+			r.deadline = time.Now().Add(r.e.l.DrainTimeout)
+		}
+	default:
 		r.ending, r.done = true, true
 		r.outcome = ErrDenied
 		r.interrupt(ErrDenied)

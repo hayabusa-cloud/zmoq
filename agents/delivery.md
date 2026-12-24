@@ -58,6 +58,8 @@ Use `Subscription.Pause`, `Subscription.Resume` or `Subscription.Update` to chan
 | `OnState` | The publisher sent a notification or its update was accepted. Your pending update still needs a decision. |
 | `OnChange` | The publisher sees the committed options. Recheck queued objects with `Publication.Matches`. |
 
+After you accept a `PUBLISH`, the publisher can also request changes. If `Authorize` rejects an update, keep the subscription until `OnDone`. The publisher’s `PUBLISH_DONE` with code 8 (`UPDATE_FAILED`) can arrive before the last subgroup ends. `OnDone` reports that error once delivery drains, or `zmoq.ErrTimeout` if the drain deadline expires.
+
 If the response stream ends without a decision, `OnDone` or `OnWatchEnd` reports `ErrState` unless a more specific error is available. Discard the pending change. A [FETCH data stream](history.md#fetch-a-range) can finish while the response is pending.
 
 ### Resolve the position

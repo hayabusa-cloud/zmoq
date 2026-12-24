@@ -101,7 +101,7 @@ func (r *request) message(kind uint64, b []byte) wire.Code {
 		}
 		if !r.answered {
 			r.deferred = new(m)
-		} else if r.accepted && !r.done {
+		} else if r.accepted && !r.done && !r.outFin {
 			r.applyUpdate(m)
 		}
 	case wire.StateNotify:
