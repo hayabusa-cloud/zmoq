@@ -180,6 +180,46 @@ func TestPausedFillUpdate(t *testing.T) {
 	}
 }
 
+func TestAbortBeforeUpdate(t *testing.T) {
+	var changes int
+	e, l, p := updateReceiver(t, &changes)
+	g, err := p.OpenSubgroup(group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := 0
+	if err := g.Send(0, payload, func(n int, err error) {
+		results++
+		if n != len(payload) || err != nil {
+			t.Error(n, err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	e.Step(now)
+	e.Step(now)
+	if results != 1 {
+		t.Fatal("expected a completed payload before abort")
+	}
+	l.data = nil
+	if err := p.Abort(0x12, "invalid track"); err != nil {
+		t.Fatal(err)
+	}
+	// The update changes PUBLISH_DONE while the stream reset awaits its turn.
+	e.Input(8, priorityUpdate(2))
+	for range 5 {
+		e.Step(now)
+	}
+	want := append(wire.AppendFailure(wire.Failure{Code: 10}), wire.AppendResult(nil, wire.PublishDone, 8, 1, "")...)
+	if !bytes.Equal(l.data, want) || changes != 0 {
+		t.Errorf("control %x, want %x, changes %d", l.data, want, changes)
+	}
+	if l.resets != 1 || l.code != 0x12 || results != 1 {
+		t.Fatalf("resets %d, code %#x, results %d", l.resets, l.code, results)
+	}
+}
+
 func TestFinishWithDeferredUpdate(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

@@ -397,15 +397,25 @@ func (p Publication) end(code uint64, reason string, abort bool) error {
 	return nil
 }
 
-// The request owns the abort code until its last sender retires.
-// Only callbacks need an error that can outlive the request.
-var publicationAbort = &Error{Scope: "publication"}
+// An update can change PUBLISH_DONE before the sender runs. Keep the
+// stream reset fixed at interruption. Only callbacks need the full error.
+type publicationReset byte
+
+func (publicationReset) Error() string { return "zmoq: publication aborted" }
+
+func resetForPublication(code uint64) publicationReset {
+	switch code {
+	case 5, 0x12: // TOO_FAR_BEHIND, MALFORMED_TRACK
+		return publicationReset(code)
+	}
+	return 1
+}
 
 func (r *request) endPublication(code uint64, reason string, abort bool) {
 	r.ending, r.code, r.reason = true, code, reason
 	r.e.requestsDue.add(r.slot)
 	if abort {
-		r.interrupt(publicationAbort)
+		r.interrupt(resetForPublication(code))
 	}
 	r.e.wake()
 }
@@ -448,7 +458,7 @@ func (r *request) interrupt(err error) {
 			if s.resetAfterHeader != nil && r.cause == nil {
 				continue
 			}
-			if err == publicationAbort && (s.result != nil || s.relayDone != nil || s.fetch) {
+			if _, ok := err.(publicationReset); ok && (s.result != nil || s.relayDone != nil || s.fetch) {
 				err = &Error{Scope: "publication", Code: r.code, Reason: r.reason}
 			}
 			s.abort(err)

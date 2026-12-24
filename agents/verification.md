@@ -92,7 +92,7 @@ GOWORK=off go test -count=1 -run '^TestPoolAfterFlaggedReset$' ./relay
 | [Property encoding at the first admission](relay.md#recognize-a-complete-replay) | `TestRelayPropertyReservation` |
 | [Accepted bytes when permission changes during a write](status.md#check-the-result) | `TestRevoke`, `TestWrittenBeforeRecheck`, `TestRecheckBeforeWritten` |
 | [Session or publication closure during a permission check](status.md#check-the-result) | `TestCloseDuringSendCheck`, `TestEndDuringDatagramCheck` |
-| [Reset codes and payload results when a publication aborts](delivery.md#finish-or-reset) | `TestPublicationAbort` |
+| [Stream resets across publication aborts and late updates](delivery.md#finish-or-reset) | `TestPublicationAbort`, `TestAbortBeforeUpdate` |
 | [Deadlines on open subgroups and partially sent objects](delivery.md#apply-the-change) | `TestActiveTimeoutUpdate`, `TestUpdateDuringPartialObject` |
 | [FIN timestamps, retries and timer credit](relay.md#forward-objects-yourself) | `TestObservedFIN`, `TestFinishAtZero`, `TestEmptySubgroupTimeout` |
 | [Timer capacity and retry](delivery.md#who-retries) | `TestSubgroupTimerCapacity`, `TestTimerCapacityAfterPosition`, `TestSubgroupTimerWake` |

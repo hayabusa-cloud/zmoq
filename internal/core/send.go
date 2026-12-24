@@ -408,6 +408,22 @@ func (a *sender) abort(err error) {
 	}
 }
 
+func streamResetCode(err error) uint64 {
+	switch cause := err.(type) {
+	case publicationReset:
+		return uint64(cause)
+	case *Error:
+		if cause.Scope == "stream" {
+			return cause.Code
+		}
+		return uint64(resetForPublication(cause.Code))
+	}
+	if err == ErrTimeout {
+		return 2
+	}
+	return 1
+}
+
 func (a *sender) allowed() bool {
 	return cove.Need(Attempt{Publication{a.req.key()}, a.group, a.last, a.tx.cursor.Observe()}, a.e.h.Allow)
 }
@@ -516,20 +532,7 @@ func (a *sender) step(now time.Time) {
 		a.abort(a.resetAfterHeader)
 	}
 	if a.cause != nil {
-		code := uint64(1)
-		if a.cause == ErrTimeout {
-			code = 2
-		}
-		if p, ok := a.cause.(*Error); ok {
-			reset := p.Code
-			if p == publicationAbort {
-				reset = a.req.code
-			}
-			if p.Scope == "stream" || reset == 5 || reset == 0x12 {
-				code = reset
-			}
-		}
-		a.abortIO(code)
+		a.abortIO(streamResetCode(a.cause))
 		if a.tx.pending {
 			e.sendsDue.remove(a.slot)
 			return
