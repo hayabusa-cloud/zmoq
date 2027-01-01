@@ -268,6 +268,31 @@ func TestCloseDuringSendCheck(t *testing.T) {
 	}
 }
 
+func TestDatagramPermission(t *testing.T) {
+	var allowed bool
+	var attempts []zmoq.Attempt
+	h := zmoq.Handler{Allow: func(a zmoq.Attempt) bool {
+		attempts = append(attempts, a)
+		return allowed
+	}}
+	_, l, p := subscribe(t, h, wire.Params{}, zmoq.Info{}, testLimits)
+	if err := p.Datagram(group, 2, payload); err != zmoq.ErrDenied || len(l.data) != 0 {
+		t.Fatalf("denied datagram: %v, sent %x", err, l.data)
+	}
+	allowed = true
+	if err := p.Datagram(group, 2, payload); err != nil {
+		t.Fatal(err)
+	}
+	g, header, data, code := wire.ParseDatagram(l.data)
+	if code != 0 || g.Group != group.ID || header.ID != 2 || !bytes.Equal(data, payload) {
+		t.Fatalf("allowed datagram: %x", l.data)
+	}
+	want := zmoq.Attempt{Publication: p, Group: group, ID: 2}
+	if len(attempts) != 2 || attempts[0] != want || attempts[1] != want {
+		t.Fatalf("got attempts %v, want two checks of %v", attempts, want)
+	}
+}
+
 func TestEndDuringDatagramCheck(t *testing.T) {
 	for _, closeSession := range []bool{true, false} {
 		h := zmoq.Handler{Allow: func(a zmoq.Attempt) bool {

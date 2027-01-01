@@ -8,7 +8,6 @@ import (
 	"runtime"
 	"time"
 
-	"code.hybscloud.com/cove"
 	"code.hybscloud.com/iox"
 	"code.hybscloud.com/zmoq/internal/wire"
 )
@@ -358,6 +357,10 @@ func (g Subgroup) FinishAt(received time.Time) error {
 		a.queue(h, true)
 	} else {
 		a.tx.fin = true
+		// A runnable write already has a turn, possibly inside Allow.
+		if a.runnable() {
+			return nil
+		}
 		a.tx.active = true
 	}
 	a.reschedule()
@@ -378,6 +381,10 @@ func FinishRelay(g Subgroup, at time.Time, done func(Group, error)) error {
 // stream credit. A terminal result always needs a turn for settlement.
 func (a *sender) reschedule() {
 	e := a.e
+	// A queued turn already observes the latest progress and deadline.
+	if e.sendsDue.has(a.slot) {
+		return
+	}
 	switch {
 	case a.cause != nil || !a.tx.pending && (!a.tx.waiting || a.resetAfterHeader != nil):
 		e.sendsDue.add(a.slot)
@@ -400,11 +407,21 @@ func (g Subgroup) Reset() error {
 	return nil
 }
 
+// The first failure fixes the error. A pending write can still add bytes.
+func (a *sender) setCause(err error) bool {
+	if a.cause != nil {
+		return false
+	}
+	a.cause = err
+	// A callback can arm a FIN timer during the current turn.
+	a.e.parkedTimers.remove(a.slot)
+	return true
+}
+
+// An external abort needs a turn to reset the stream.
 func (a *sender) abort(err error) {
-	if a.cause == nil {
-		a.cause = err
-		a.e.sendsDue.add(a.slot)
-		a.e.wake()
+	if a.setCause(err) {
+		a.reschedule()
 	}
 }
 
@@ -424,15 +441,20 @@ func streamResetCode(err error) uint64 {
 	return 1
 }
 
-func (a *sender) allowed() bool {
-	return cove.Need(Attempt{Publication{a.req.key()}, a.group, a.last, a.tx.cursor.Observe()}, a.e.h.Allow)
-}
-
 // receipt retains a bounded post-FIN reset obligation without stalling PUBLISH_DONE.
 type receipt struct {
 	id    uint64
 	owner key
 	until time.Time
+}
+
+// Keep the earliest deadline first, including during in-place compaction.
+// The owner can then skip the remaining receipts until one expires.
+func appendReceipt(live []receipt, r receipt) []receipt {
+	if len(live) > 0 && r.until.Before(live[0].until) {
+		live[0], r = r, live[0]
+	}
+	return append(live, r)
 }
 
 func (a *sender) timed() bool {
@@ -462,7 +484,7 @@ func (a *sender) settle(n int, data []byte, cause error) {
 // uncommitted FETCH_HEADER suffix so the peer can associate the reset.
 func (a *sender) trimFill() {
 	if a.prefix == 0 {
-		a.abort(a.resetAfterHeader)
+		a.setCause(a.resetAfterHeader)
 		return
 	}
 	t := &a.tx
@@ -475,7 +497,7 @@ func (a *sender) trimFill() {
 		a.settle(0, data, a.resetAfterHeader)
 		// The result can close the session before the header is handed off.
 		if a.e.closing {
-			a.abort(a.e.err())
+			a.setCause(a.e.err())
 		}
 	}
 }
@@ -488,13 +510,13 @@ func (a *sender) expire() {
 		a.trimFill()
 		return
 	}
-	a.abort(ErrTimeout)
+	a.setCause(ErrTimeout)
 }
 
 func (a *sender) step(now time.Time) {
 	e := a.e
 	if e.closing {
-		a.abort(e.err())
+		a.setCause(e.err())
 	}
 	if a.resetAfterHeader != nil && a.cause == nil {
 		// A borrowed header may include the first record. Written must
@@ -507,14 +529,19 @@ func (a *sender) step(now time.Time) {
 	if a.timed() && !now.Before(a.deadline()) {
 		a.expire()
 	}
-	if a.cause == nil && a.tx.active && e.h.Allow != nil {
+	if allow := e.h.Allow; a.cause == nil && a.tx.active && allow != nil {
 		resetting := a.resetAfterHeader != nil
-		allowed := a.allowed()
+		allowed := allow(Attempt{
+			Publication: Publication{a.req.key()},
+			Group:       a.group,
+			ID:          a.last,
+			Accepted:    a.tx.cursor.Observe(),
+		})
 		switch {
 		case e.closing:
-			a.abort(e.err())
+			a.setCause(e.err())
 		case !allowed:
-			a.abort(ErrDenied)
+			a.setCause(ErrDenied)
 		case !resetting && a.resetAfterHeader != nil:
 			// Reset scheduled a turn to trim the fill before the next write.
 			return
@@ -525,11 +552,11 @@ func (a *sender) step(now time.Time) {
 	}
 	if a.cause == nil && a.tx.active {
 		if err := a.write(); err != nil {
-			a.abort(err)
+			a.setCause(err)
 		}
 	}
 	if a.resetAfterHeader != nil && !a.tx.active && a.cause == nil {
-		a.abort(a.resetAfterHeader)
+		a.setCause(a.resetAfterHeader)
 	}
 	if a.cause != nil {
 		a.abortIO(streamResetCode(a.cause))
@@ -542,7 +569,7 @@ func (a *sender) step(now time.Time) {
 	}
 	if a.result != nil {
 		n, data, cause := a.tx.cursor.Observe(), a.tx.data, a.cause
-		a.tx = output{}
+		a.tx = output{cursor: a.tx.cursor}
 		a.settle(n, data, cause)
 		if a.result != nil || cause == nil && a.cause != nil {
 			return
@@ -556,7 +583,7 @@ func (a *sender) step(now time.Time) {
 			return
 		}
 		if !a.finishDue.IsZero() {
-			e.receipts = append(e.receipts, receipt{a.id, a.req.key(), a.finishDue})
+			e.receipts = appendReceipt(e.receipts, receipt{a.id, a.req.key(), a.finishDue})
 		}
 	}
 	if a.cause != nil && a.timer.Observe() != 0 {
@@ -635,8 +662,8 @@ func (p Publication) datagram(g Group, id, status uint64, props, data []byte, re
 		}
 		due = earlier(due, earlier(after(received, object), after(received, subgroup)))
 	}
-	if e.h.Allow != nil {
-		allowed := cove.Need(Attempt{Publication: p, Group: g, ID: id}, e.h.Allow)
+	if allow := e.h.Allow; allow != nil {
+		allowed := allow(Attempt{Publication: p, Group: g, ID: id})
 		if !p.valid() || r.ending {
 			return ErrClosed
 		}

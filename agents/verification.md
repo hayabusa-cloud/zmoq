@@ -88,13 +88,15 @@ GOWORK=off go test -count=1 -run '^TestPoolAfterFlaggedReset$' ./relay
 | [Resumption at each accepted prefix](delivery.md#send-one-object) | `TestResumeEveryCut` |
 | [Empty objects and end markers before FIN](delivery.md#finish-or-reset) | `TestLiveEndMarker` |
 | [Reopening a subgroup after reset when publications share the same IDs](delivery.md#finish-or-reset) | `TestSubgroupKeyOwnership`, `TestPriorityAndCapacity` |
-| [Progress on other streams and expiry after slot reuse](delivery.md#who-retries) | `TestSendWait`, `TestSendTimerReuse` |
+| [Progress on other streams, coalesced rechecks and expiry after slot reuse](delivery.md#who-retries) | `TestSendWait`, `TestRecheckDuringSendTurn`, `TestSendTimerReuse` |
 | [Property encoding at the first admission](relay.md#recognize-a-complete-replay) | `TestRelayPropertyReservation` |
 | [Accepted bytes when permission changes during a write](status.md#check-the-result) | `TestRevoke`, `TestWrittenBeforeRecheck`, `TestRecheckBeforeWritten` |
-| [Session or publication closure during a permission check](status.md#check-the-result) | `TestCloseDuringSendCheck`, `TestEndDuringDatagramCheck` |
+| [Datagram permission and closure during a send check](status.md#check-the-result) | `TestDatagramPermission`, `TestCloseDuringSendCheck`, `TestEndDuringDatagramCheck` |
 | [Publication aborts during a write, after FIN submission or before a late update](delivery.md#finish-or-reset) | `TestPublicationAbort`, `TestAbortBeforeUpdate` |
 | [Deadlines on open subgroups and partially sent objects](delivery.md#apply-the-change) | `TestActiveTimeoutUpdate`, `TestUpdateDuringPartialObject` |
 | [FIN timestamps, retries and timer credit](relay.md#forward-objects-yourself) | `TestObservedFIN`, `TestFinishAtZero`, `TestEmptySubgroupTimeout` |
+| [Permission checks and accepted payload bytes through FIN](status.md#check-the-result) | `TestFinishDuringSend` |
+| [FIN deadlines across revocation, sender reuse and publication abort](delivery.md#finish-or-reset) | `TestFinishDuringRecheck`, `TestRelayFINRetirement` |
 | [Timer capacity and retry](delivery.md#who-retries) | `TestSubgroupTimerCapacity`, `TestTimerCapacityAfterPosition`, `TestSubgroupTimerWake` |
 | [Original first object when forwarding a suffix](delivery.md#receive-one-object) | `TestFirstObject` |
 | [Timeout overrides on an individual datagram](relay.md#forward-objects-yourself) | `TestDatagramTimeoutOverrides` |

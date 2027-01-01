@@ -7,6 +7,7 @@ package core_test
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -372,6 +373,86 @@ func TestSendWaitForOpen(t *testing.T) {
 	}
 }
 
+func TestRecheckDuringSendTurn(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		priority byte
+		checks   int
+	}{
+		{"sibling first", 127, 1},
+		{"sibling last", 129, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var want zmoq.Attempt
+			checks := 0
+			h := zmoq.Handler{Allow: func(a zmoq.Attempt) bool {
+				if a.Group.ID == group.ID {
+					checks++
+					if a != want {
+						t.Errorf("got %+v, want %+v", a, want)
+					}
+				}
+				return true
+			}}
+			e, l, p, g := publisher(t, h, wire.Params{ObjectTimeout: 60000})
+			want = zmoq.Attempt{Publication: p, Group: group, ID: 2}
+			results := 0
+			if err := g.Send(want.ID, payload, func(n int, err error) {
+				results++
+				if n != len(payload) || err != nil {
+					t.Error(n, err)
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			l.async = true
+			e.Step(now)
+			_, due, _ := e.Step(now)
+			// A partial completion can use the queued check and its deadline.
+			wakes := l.wakes
+			p.Session().Recheck()
+			e.Written(7, 1, iox.ErrWouldBlock)
+			if l.wakes != wakes+1 {
+				t.Fatalf("got %d wakes for one queued check", l.wakes-wakes)
+			}
+			l.async = false
+			want.Accepted = 1
+			checks = 0
+
+			// A notification before the blocked sender's turn is covered by
+			// the queued check. A later notification needs another turn.
+			sibling, err := p.OpenSubgroup(zmoq.Group{ID: 2, Priority: tc.priority})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := sibling.Send(0, nil, func(_ int, err error) {
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.Session().Recheck()
+			}); err != nil {
+				t.Fatal(err)
+			}
+			wakes = l.wakes
+			for range 2 {
+				if _, next, _ := e.Step(now); due.IsZero() || !next.Equal(due) {
+					t.Fatalf("deadline moved from %v to %v", due, next)
+				}
+			}
+			if checks != tc.checks || l.wakes-wakes != tc.checks-1 || results != 0 {
+				t.Fatalf("checks %d, extra wakes %d, results %d", checks, l.wakes-wakes, results)
+			}
+			l.data = nil
+			e.Writable(7)
+			e.Step(now)
+			if results != 1 || !bytes.Equal(l.data, payload[1:]) {
+				t.Fatal(results, l.data)
+			}
+		})
+	}
+}
+
 func TestRecheckBeforeWritten(t *testing.T) {
 	checks, calls := 0, 0
 	allowed := true
@@ -408,10 +489,116 @@ func TestRecheckBeforeWritten(t *testing.T) {
 	if ready, due, _ := e.Step(now); ready || !due.IsZero() || l.resets != 1 || calls != 0 || checks != 3 {
 		t.Fatal("revoked loan", ready, due, l.resets, calls, checks)
 	}
+	if l.wakes != wakes+1 {
+		t.Fatal("reset woke the owner before the loan returned")
+	}
 	e.Written(7, 1, errors.New("transport stopped"))
+	if l.wakes != wakes+2 {
+		t.Fatal("completion wakes", l.wakes-wakes-1)
+	}
 	e.Step(now)
 	if calls != 1 || checks != 3 || l.resets != 1 {
 		t.Fatal(calls, checks, l.resets)
+	}
+}
+
+func TestFinishDuringSend(t *testing.T) {
+	for _, when := range []string{"before", "allow", "result"} {
+		t.Run(when, func(t *testing.T) {
+			now := time.Now()
+			var g zmoq.Subgroup
+			finish := func() {
+				if err := g.FinishAt(now); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var accepted []int
+			h := zmoq.Handler{Allow: func(a zmoq.Attempt) bool {
+				if a.ID != 2 {
+					t.Fatal(a)
+				}
+				accepted = append(accepted, a.Accepted)
+				if when == "allow" && len(accepted) == 2 {
+					finish()
+				}
+				return true
+			}}
+			e, l, _, g := publisher(t, h, wire.Params{SubgroupTimeout: 60000})
+			l.cap = 7 // Header and one payload byte.
+			calls := 0
+			if err := g.Send(2, payload, func(n int, err error) {
+				calls++
+				if n != len(payload) || err != nil {
+					t.Fatal(n, err)
+				}
+				if when == "result" {
+					finish()
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if when == "before" {
+				finish()
+			}
+			e.Step(now)
+			wakes := l.wakes
+			for range 2 {
+				ready, due, _ := e.Step(now)
+				if ready || l.wakes != wakes || len(accepted) != 2 || calls != 0 {
+					t.Errorf("blocked send: ready %v, extra wakes %d, accepted %v, results %d", ready, l.wakes-wakes, accepted, calls)
+				}
+				if when != "result" && !due.Equal(now.Add(time.Minute)) {
+					t.Fatal("lost FIN deadline", due)
+				}
+			}
+			l.cap = 64
+			e.Writable(7)
+			e.Step(now)
+			_, due, _ := e.Step(now)
+			if !slices.Equal(accepted, []int{0, 0, 1, len(payload)}) || calls != 1 || !due.Equal(now.Add(time.Minute)) {
+				t.Fatal("FIN", accepted, calls, due)
+			}
+		})
+	}
+}
+
+func TestFinishDuringRecheck(t *testing.T) {
+	now := time.Now()
+	var g zmoq.Subgroup
+	allowed := true
+	h := zmoq.Handler{Allow: func(zmoq.Attempt) bool {
+		if allowed {
+			return true
+		}
+		if err := g.FinishAt(now); err != nil {
+			t.Fatal(err)
+		}
+		return false
+	}}
+	e, l, p, g := publisher(t, h, wire.Params{SubgroupTimeout: 60000})
+	l.async = true
+	calls := 0
+	if err := g.Send(0, payload, func(n int, err error) {
+		calls++
+		if n != 1 || err != zmoq.ErrDenied {
+			t.Error(n, err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.Step(now)
+	e.Step(now)
+	allowed = false
+	p.Session().Recheck()
+	for range 2 {
+		if ready, due, _ := e.Step(now); ready || !due.IsZero() || l.resets != 1 || calls != 0 {
+			t.Fatal("revoked FIN", ready, due, l.resets, calls)
+		}
+	}
+	e.Written(7, 1, nil)
+	e.Step(now)
+	if calls != 1 || l.resets != 1 {
+		t.Fatal(calls, l.resets)
 	}
 }
 
