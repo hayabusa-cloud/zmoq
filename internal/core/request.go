@@ -453,7 +453,7 @@ func (r *request) resetReceipts(err error) {
 			e.link.Reset(v.id, uint64(code))
 			e.releaseTimer()
 		} else {
-			live = append(live, v)
+			live = appendReceipt(live, v)
 		}
 	}
 	e.receipts = live

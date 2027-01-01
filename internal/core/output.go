@@ -29,6 +29,18 @@ type output struct {
 	cause                                  error
 }
 
+// A FIN can follow payload settlement. The cursor still records the
+// accepted count even after both spans have been released.
+func (t *output) span() []byte {
+	if k := t.cursor.Offset; k < len(t.head) {
+		return t.head[k:]
+	}
+	if len(t.data) != 0 {
+		return t.data[t.cursor.Observe():]
+	}
+	return nil
+}
+
 func (s *stream) queue(head []byte, fin bool) {
 	s.tx = output{head: head, cursor: Cursor{Header: len(head)}, active: true, fin: fin}
 }
@@ -60,13 +72,7 @@ func (s *stream) write() error {
 			s.req.count++
 		}
 	}
-	var p []byte
-	k := t.cursor.Offset
-	if k < len(t.head) {
-		p = t.head[k:]
-	} else {
-		p = t.data[t.cursor.Observe():]
-	}
+	p := t.span()
 	fin := len(p) == 0 && t.fin
 	if len(p) == 0 && !fin {
 		t.active = false
@@ -88,17 +94,13 @@ func (s *stream) write() error {
 
 func (s *stream) apply(n int, err error) {
 	t := &s.tx
-	k := t.cursor.Offset
-	remaining := len(t.data) - t.cursor.Observe()
-	if k < len(t.head) {
-		remaining = len(t.head) - k
-	}
+	remaining := len(t.span())
 	if n < 0 || n > remaining || err == nil && n == 0 && remaining > 0 {
 		t.cause = ErrState
 		return
 	}
 	if a := s.send; a != nil && a.prefix > 0 {
-		end := k + a.prefix
+		end := t.cursor.Offset + a.prefix
 		var left protection
 		t.cursor, left = tempo.Both(t.cursor, protection(a.prefix)).Step(n).Parts()
 		a.prefix = left.Observe()
@@ -112,7 +114,7 @@ func (s *stream) apply(n int, err error) {
 		t.cause = err
 		return
 	}
-	if t.cursor.Offset == len(t.head)+len(t.data) {
+	if len(t.span()) == 0 {
 		// The object deadline ends at handoff. A pending FIN has its own clock.
 		if s.send != nil {
 			s.send.objectDue = time.Time{}
@@ -157,9 +159,8 @@ func (e *Engine) Written(id uint64, n int, err error) {
 	failed := s.tx.cause != nil && !e.closing
 	if a := s.send; a != nil {
 		// Commit the result before a later revocation can change its cause.
-		if failed && a.cause == nil {
-			a.abort(s.tx.cause)
-			return
+		if failed {
+			a.setCause(s.tx.cause)
 		}
 		a.reschedule()
 		return

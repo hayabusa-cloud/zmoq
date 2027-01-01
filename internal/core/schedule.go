@@ -150,7 +150,7 @@ func (e *Engine) Step(now time.Time) (ready bool, deadline time.Time, retired bo
 		return false, time.Time{}, false
 	}
 
-	if !e.closing {
+	if !e.closing && len(e.receipts) != 0 && !now.Before(e.receipts[0].until) {
 		live := e.receipts[:0]
 		for _, r := range e.receipts {
 			if !now.Before(r.until) {
@@ -158,8 +158,7 @@ func (e *Engine) Step(now time.Time) (ready bool, deadline time.Time, retired bo
 				e.link.Reset(r.id, 2)
 				e.releaseTimer()
 			} else {
-				live = append(live, r)
-				deadline = earlier(deadline, r.until)
+				live = appendReceipt(live, r)
 			}
 		}
 		e.receipts = live
@@ -260,10 +259,11 @@ func (e *Engine) Step(now time.Time) (ready bool, deadline time.Time, retired bo
 	e.sendOrder = e.sendOrder[:0]
 	mixed := false
 	for i := range e.sendsDue.each {
-		e.sendsDue.remove(i)
 		if a := &e.senders[i]; a.used {
 			e.sendOrder = append(e.sendOrder, a)
 			mixed = mixed || a.oppositeFill()
+		} else {
+			e.sendsDue.remove(i)
 		}
 	}
 	if len(e.sendOrder) > 1 {
@@ -273,10 +273,10 @@ func (e *Engine) Step(now time.Time) (ready bool, deadline time.Time, retired bo
 		}
 	}
 	for _, a := range e.sendOrder {
+		// Recheck from an earlier callback can use this turn. A later
+		// callback must be able to schedule the next one.
+		e.sendsDue.remove(a.slot)
 		a.step(now)
-		if !a.used && !a.finishDue.IsZero() && a.cause == nil {
-			deadline = earlier(deadline, a.finishDue)
-		}
 		if a.used {
 			run := a.runnable() || a.cause != nil && !a.tx.pending
 			if run {
@@ -328,6 +328,10 @@ func (e *Engine) Step(now time.Time) (ready bool, deadline time.Time, retired bo
 		if e.h.OnCapacity != nil {
 			e.h.OnCapacity(e.session())
 		}
+	}
+	// Retirement callbacks can reuse a sender slot or revoke its receipt.
+	if len(e.receipts) != 0 {
+		deadline = earlier(deadline, e.receipts[0].until)
 	}
 	return ready, deadline, false
 }

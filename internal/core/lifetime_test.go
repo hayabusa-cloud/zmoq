@@ -219,6 +219,58 @@ func TestUpdateDuringPartialObject(t *testing.T) {
 	}
 }
 
+func TestRelayFINRetirement(t *testing.T) {
+	for _, action := range []string{"reuse", "abort"} {
+		t.Run(action, func(t *testing.T) {
+			e, l, p, g := publisher(t, zmoq.Handler{}, wire.Params{SubgroupTimeout: 60000})
+			now := time.Now()
+			var next zmoq.Subgroup
+			if err := core.FinishRelay(g, now, func(_ zmoq.Group, err error) {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if action == "abort" {
+					err = p.Abort(5, "")
+				} else {
+					next, err = p.OpenSubgroup(zmoq.Group{ID: 2})
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			e.Step(now)
+			_, due, _ := e.Step(now) // FIN and retirement callback
+			if action == "abort" {
+				if !due.IsZero() || l.resets != 1 || l.code != 5 {
+					t.Fatal("aborted receipt", due, l.resets, l.code)
+				}
+				return
+			}
+			if !due.Equal(now.Add(time.Minute)) {
+				t.Fatal("lost FIN deadline on slot reuse", due)
+			}
+
+			// The new stream has an earlier deadline than the retired one.
+			if err := next.FinishAt(now.Add(-time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			e.Step(now)
+			_, first, _ := e.Step(now)
+			if !first.Equal(due.Add(-time.Second)) {
+				t.Fatal("earliest receipt", first)
+			}
+			if _, remaining, _ := e.Step(first); !remaining.Equal(due) || l.resets != 1 {
+				t.Fatal("remaining receipt", remaining, l.resets)
+			}
+			if _, remaining, _ := e.Step(due); !remaining.IsZero() || l.resets != 2 {
+				t.Fatal("expired receipts", remaining, l.resets)
+			}
+		})
+	}
+}
+
 func TestSubgroupTimerCapacity(t *testing.T) {
 	// The first FIN keeps a receipt after the sender retires. There is
 	// room to open two untimed subgroups, but only one can become timed.

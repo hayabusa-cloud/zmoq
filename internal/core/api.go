@@ -94,7 +94,9 @@ type Options struct {
 	Fill *Fill
 }
 
-// Attempt describes the next send at the point of use.
+// Attempt describes a send when Allow runs. Accepted counts payload bytes
+// confirmed by the local transport for this object. It excludes framing
+// and retains the final count when Allow checks the subgroup FIN.
 type Attempt struct {
 	Publication Publication
 	Group       Group
@@ -167,7 +169,8 @@ type Handler struct {
 	OnCapacity func(Session)
 	OnGoAway   func(Session, string, uint64)
 	OnClose    func(Session, error)
-	// Allow is checked before each attempt. Call Session.Recheck when permission changes.
+	// If set, Allow checks each subgroup, FETCH or datagram send attempt.
+	// Call Session.Recheck when permission changes for blocked sends.
 	Allow cove.Req[Attempt]
 	// UpdatePosition supplies one track position for the live filter, fill
 	// and reply. The filter is the subscriber's proposed location filter,
@@ -265,7 +268,8 @@ func (s Session) Close() error {
 	return nil
 }
 
-// Recheck wakes the owner to reconsider blocked sends after a grant change.
+// Recheck asks the owner to check Allow again for blocked sends.
+// Calls before a sender's next check coalesce. Recheck grants no write credit.
 func (s Session) Recheck() {
 	e := s.e
 	if e == nil || e.closing || e.h.Allow == nil {

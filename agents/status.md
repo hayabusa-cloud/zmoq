@@ -78,7 +78,7 @@ A successful receive clears `pending`. In `OnWithdraw`, if `pending != nil`, cal
 
 ## Check the result
 
-After [`Subgroup.Send`](delivery.md#send-one-object) returns `nil`, `zmoq` checks `Allow` on each attempt. Suppose the transport accepts `re` and stalls. Leave all five bytes unchanged until the [single result](delivery.md#who-retries).
+After [`Subgroup.Send`](delivery.md#send-one-object) returns `nil`, `zmoq` checks `Allow` on each attempt. If the transport accepts `re` and stalls, the next check sees `Attempt.Accepted == 2`. Counts exclude framing. Keep all five bytes unchanged until the [single result](delivery.md#who-retries).
 
 Deliver revocation as a separate event for the active publication. On the owner, update the permission before waking blocked sends.
 
@@ -94,6 +94,6 @@ s.Recheck()
 | `Allow` closes the session | No new write starts. The result includes any bytes an outstanding write accepts, with `zmoq.ErrClosed`. |
 | A transport error ends the write first | The result keeps the accepted count and transport error, even if permission changes before the callback. |
 
-Counts exclude framing. Release the payload after the callback.
+Rechecks coalesce until the sender runs. A recheck can stop a blocked send, but only the transport can restore write credit.
 
-For datagrams, the decision is immediate. If `Allow` closes the session or ends the publication, `Datagram` returns `zmoq.ErrClosed` without submitting the object.
+`Publication.Datagram` returns `zmoq.ErrDenied` immediately if `Allow` denies the send. If the callback closes the session or ends the publication, `Datagram` returns `zmoq.ErrClosed`. Neither case submits the object or schedules a retry.

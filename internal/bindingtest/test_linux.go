@@ -42,7 +42,12 @@ func Runtime(t *testing.T, m urex.Middleware, bind func(int32) error) *urex.Runt
 		t.Skipf("io_uring unavailable: %v", err)
 	}
 	Check(t, err)
-	t.Cleanup(func() { Check(t, rt.Shutdown()) })
+	t.Cleanup(func() {
+		// A fatal cleanup error can hide a panic from the driver.
+		if err := rt.Shutdown(); err != nil {
+			t.Errorf("runtime shutdown: %v", err)
+		}
+	})
 	BindLoopback(t, bind)
 	return rt
 }
